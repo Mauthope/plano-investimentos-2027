@@ -63,6 +63,22 @@ describe("csv-parser & analytics", () => {
     expect(tree[0].estimatedTotal).toBe(1250000);
   });
 
+  it("excludes checked items from priority, dimension and cascade totals", () => {
+    const projects = parseInvestmentsCsv(SAMPLE_CSV);
+    projects[0].excludedFromTotals = true;
+
+    const byPriority = summarizeByPriority(projects);
+    expect(byPriority.find((p) => p.priority === 1)?.estimatedTotal).toBe(0);
+    expect(byPriority.find((p) => p.priority === 5)?.estimatedTotal).toBe(450000);
+
+    const byFactory = summarizeByDimension(projects, "factory");
+    expect(byFactory.find((f) => f.key === "PLANTA ALFA")?.estimatedTotal).toBe(0);
+
+    const tree = buildCascadeTree(projects, "priority_factory");
+    expect(tree[0].estimatedTotal).toBe(0);
+    expect(tree[1].estimatedTotal).toBe(450000);
+  });
+
   it("validates local confidential seed structure when present on disk", () => {
     const seedPath = path.join(
       process.cwd(),

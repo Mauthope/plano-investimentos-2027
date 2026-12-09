@@ -32,6 +32,7 @@ export interface InvestmentProject {
   q4Value: number | null; // Out-Dez
   notes: string;
   hasMissingEstimate?: boolean;
+  excludedFromTotals?: boolean;
   updatedAt?: string;
 }
 

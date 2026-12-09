@@ -139,17 +139,31 @@ export function filterInvestments(
   });
 }
 
+export function getEffectiveEstimatedValue(p: InvestmentProject): number {
+  return p.excludedFromTotals ? 0 : p.estimatedValue;
+}
+
+export function getEffectiveApprovedValue(p: InvestmentProject): number {
+  return p.excludedFromTotals ? 0 : (p.approvedValue ?? 0);
+}
+
 export function summarizeByPriority(
   projects: InvestmentProject[]
 ): PrioritySummary[] {
-  const total = projects.reduce((acc, p) => acc + p.estimatedValue, 0);
+  const total = projects.reduce(
+    (acc, p) => acc + getEffectiveEstimatedValue(p),
+    0
+  );
   const priorities: InvestmentPriority[] = [1, 2, 3, 4, 5];
 
   return priorities.map((prio) => {
     const items = projects.filter((p) => p.priority === prio);
-    const estimatedTotal = items.reduce((acc, p) => acc + p.estimatedValue, 0);
+    const estimatedTotal = items.reduce(
+      (acc, p) => acc + getEffectiveEstimatedValue(p),
+      0
+    );
     const approvedTotal = items.reduce(
-      (acc, p) => acc + (p.approvedValue ?? 0),
+      (acc, p) => acc + getEffectiveApprovedValue(p),
       0
     );
     return {
@@ -168,8 +182,14 @@ function summarizeBucket(
   items: InvestmentProject[],
   grandTotal: number
 ): BucketSummary {
-  const estimatedTotal = items.reduce((acc, p) => acc + p.estimatedValue, 0);
-  const approvedTotal = items.reduce((acc, p) => acc + (p.approvedValue ?? 0), 0);
+  const estimatedTotal = items.reduce(
+    (acc, p) => acc + getEffectiveEstimatedValue(p),
+    0
+  );
+  const approvedTotal = items.reduce(
+    (acc, p) => acc + getEffectiveApprovedValue(p),
+    0
+  );
 
   return {
     key,
@@ -189,7 +209,10 @@ export function summarizeByDimension(
   projects: InvestmentProject[],
   dimension: "factory" | "category" | "status"
 ): BucketSummary[] {
-  const grandTotal = projects.reduce((acc, p) => acc + p.estimatedValue, 0);
+  const grandTotal = projects.reduce(
+    (acc, p) => acc + getEffectiveEstimatedValue(p),
+    0
+  );
   const map = new Map<string, InvestmentProject[]>();
 
   for (const p of projects) {
@@ -222,7 +245,10 @@ export function summarizeByDimension(
 export function summarizeByMonth(
   projects: InvestmentProject[]
 ): BucketSummary[] {
-  const grandTotal = projects.reduce((acc, p) => acc + p.estimatedValue, 0);
+  const grandTotal = projects.reduce(
+    (acc, p) => acc + getEffectiveEstimatedValue(p),
+    0
+  );
   const buckets: BucketSummary[] = MONTHS_ORDER.map((m) => {
     const items = projects.filter((p) => p.forecastMonth === m);
     return summarizeBucket(m, m.slice(0, 3), items, grandTotal);
@@ -242,7 +268,10 @@ export function buildCascadeTree(
   projects: InvestmentProject[],
   mode: CascadeGroupMode
 ): CascadeProjectGroup[] {
-  const grandTotal = projects.reduce((acc, p) => acc + p.estimatedValue, 0);
+  const grandTotal = projects.reduce(
+    (acc, p) => acc + getEffectiveEstimatedValue(p),
+    0
+  );
   const topMap = new Map<string, { label: string; sortOrder: number; items: InvestmentProject[] }>();
 
   for (const p of projects) {
@@ -271,18 +300,24 @@ export function buildCascadeTree(
     if (mode === "priority_factory") {
       return a[1].sortOrder - b[1].sortOrder;
     }
-    const sumA = a[1].items.reduce((acc, x) => acc + x.estimatedValue, 0);
-    const sumB = b[1].items.reduce((acc, x) => acc + x.estimatedValue, 0);
+    const sumA = a[1].items.reduce(
+      (acc, x) => acc + getEffectiveEstimatedValue(x),
+      0
+    );
+    const sumB = b[1].items.reduce(
+      (acc, x) => acc + getEffectiveEstimatedValue(x),
+      0
+    );
     return sumB - sumA;
   });
 
   return topEntries.map(([topKey, topGroup]) => {
     const topEstimated = topGroup.items.reduce(
-      (acc, p) => acc + p.estimatedValue,
+      (acc, p) => acc + getEffectiveEstimatedValue(p),
       0
     );
     const topApproved = topGroup.items.reduce(
-      (acc, p) => acc + (p.approvedValue ?? 0),
+      (acc, p) => acc + getEffectiveApprovedValue(p),
       0
     );
 
@@ -298,11 +333,11 @@ export function buildCascadeTree(
     const subgroups = Array.from(subMap.entries())
       .map(([subKey, subItems]) => {
         const subEstimated = subItems.reduce(
-          (acc, p) => acc + p.estimatedValue,
+          (acc, p) => acc + getEffectiveEstimatedValue(p),
           0
         );
         const subApproved = subItems.reduce(
-          (acc, p) => acc + (p.approvedValue ?? 0),
+          (acc, p) => acc + getEffectiveApprovedValue(p),
           0
         );
         const sortedProjects = [...subItems].sort((a, b) => {

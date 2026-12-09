@@ -34,6 +34,7 @@ export const investmentProjectSchema = z.object({
   q4Value: z.number().finite().nonnegative().nullable(),
   notes: z.string().trim(),
   hasMissingEstimate: z.boolean().optional(),
+  excludedFromTotals: z.boolean().optional(),
   updatedAt: z.string().optional(),
 });
 

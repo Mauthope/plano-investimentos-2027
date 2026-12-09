@@ -25,6 +25,8 @@ import {
   DEFAULT_FILTERS,
   extractFilterOptions,
   filterInvestments,
+  getEffectiveApprovedValue,
+  getEffectiveEstimatedValue,
   summarizeByDimension,
   summarizeByMonth,
   summarizeByPriority,
@@ -306,42 +308,68 @@ export function DashboardClient({ user }: DashboardClientProps) {
     return { ...baseOpts, areas: areaOpts.areas };
   }, [projects, filters.factory]);
 
-  // Métricas Executivas
+  // Métricas Executivas (desconsidera itens marcados com checkbox fora dos totais)
   const totalAllPortfolio = useMemo(
-    () => projects.reduce((acc, p) => acc + p.estimatedValue, 0),
+    () => projects.reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
     [projects]
   );
   const totalFilteredEstimated = useMemo(
-    () => filteredProjects.reduce((acc, p) => acc + p.estimatedValue, 0),
+    () =>
+      filteredProjects.reduce(
+        (acc, p) => acc + getEffectiveEstimatedValue(p),
+        0
+      ),
     [filteredProjects]
   );
   const totalFilteredApproved = useMemo(
-    () => filteredProjects.reduce((acc, p) => acc + (p.approvedValue ?? 0), 0),
+    () =>
+      filteredProjects.reduce(
+        (acc, p) => acc + getEffectiveApprovedValue(p),
+        0
+      ),
     [filteredProjects]
   );
   const forApprovalSum = useMemo(
     () =>
       filteredProjects
         .filter((p) => p.status === "Para aprovação")
-        .reduce((acc, p) => acc + p.estimatedValue, 0),
+        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
     [filteredProjects]
   );
   const approvedStatusSum = useMemo(
     () =>
       filteredProjects
         .filter((p) => p.status === "Aprovado")
-        .reduce((acc, p) => acc + p.estimatedValue, 0),
+        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
     [filteredProjects]
   );
+  const excludedFilteredCount = useMemo(
+    () => filteredProjects.filter((p) => p.excludedFromTotals).length,
+    [filteredProjects]
+  );
+  const activeFilteredCount = filteredProjects.length - excludedFilteredCount;
   const missingPriceCount = useMemo(
-    () => filteredProjects.filter((p) => p.estimatedValue === 0).length,
+    () =>
+      filteredProjects.filter(
+        (p) => !p.excludedFromTotals && p.estimatedValue === 0
+      ).length,
     [filteredProjects]
   );
   const topFactory = factorySummaries[0] ?? null;
   const avgTicket =
-    filteredProjects.length > 0
-      ? totalFilteredEstimated / filteredProjects.length
-      : 0;
+    activeFilteredCount > 0 ? totalFilteredEstimated / activeFilteredCount : 0;
+
+  const handleRestoreAllExcluded = () => {
+    setProjects((prev) => {
+      const next = prev.map((p) =>
+        p.excludedFromTotals ? { ...p, excludedFromTotals: false } : p
+      );
+      const meta = saveLocalProjects(next, "manual-edit");
+      setStorageMeta(meta);
+      return next;
+    });
+    showToast("success", "Todos os itens voltaram a ser contabilizados nos totais.");
+  };
 
   const togglePriorityFilter = (prio: InvestmentPriority) => {
     setFilters((prev) => {
@@ -489,15 +517,20 @@ export function DashboardClient({ user }: DashboardClientProps) {
 
                 <MetricCard
                   title="Projetos Selecionados"
-                  value={`${filteredProjects.length} projetos`}
+                  value={`${activeFilteredCount} projetos`}
                   icon={Layers}
                   accentColor="violet"
                   badge={{
                     label:
-                      missingPriceCount > 0
-                        ? `${missingPriceCount} sem valor estimado`
-                        : "100% orçados",
-                    sentiment: missingPriceCount > 0 ? "negative" : "positive",
+                      excludedFilteredCount > 0
+                        ? `${excludedFilteredCount} fora dos totais`
+                        : missingPriceCount > 0
+                          ? `${missingPriceCount} sem valor estimado`
+                          : "100% orçados",
+                    sentiment:
+                      excludedFilteredCount > 0 || missingPriceCount > 0
+                        ? "negative"
+                        : "positive",
                   }}
                   subtitle={`Ticket médio: ${formatCompactCurrency(avgTicket)} / projeto`}
                 />
@@ -550,6 +583,8 @@ export function DashboardClient({ user }: DashboardClientProps) {
                 groupMode={groupMode}
                 onChangeGroupMode={setGroupMode}
                 presentationMode={presentationMode}
+                excludedCount={excludedFilteredCount}
+                onRestoreAllExcluded={handleRestoreAllExcluded}
                 onUpdateProject={handleUpdateProject}
                 onDeleteProject={handleDeleteProject}
                 onOpenNewProject={() => setNewModalOpen(true)}

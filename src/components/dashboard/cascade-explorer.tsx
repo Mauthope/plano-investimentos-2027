@@ -11,6 +11,7 @@ import {
   FileWarning,
   Layers,
   Plus,
+  RotateCcw,
   Trash2,
 } from "lucide-react";
 import type {
@@ -38,6 +39,8 @@ interface CascadeExplorerProps {
   groupMode: CascadeGroupMode;
   onChangeGroupMode: (mode: CascadeGroupMode) => void;
   presentationMode: boolean;
+  excludedCount: number;
+  onRestoreAllExcluded: () => void;
   onUpdateProject: (updated: InvestmentProject) => void;
   onDeleteProject: (id: string) => void;
   onOpenNewProject: () => void;
@@ -108,6 +111,8 @@ export function CascadeExplorer({
   groupMode,
   onChangeGroupMode,
   presentationMode,
+  excludedCount,
+  onRestoreAllExcluded,
   onUpdateProject,
   onDeleteProject,
   onOpenNewProject,
@@ -242,6 +247,18 @@ export function CascadeExplorer({
             <ChevronsDownUp className="w-3.5 h-3.5 text-[#4B5D82]" />
             <span>Recolher</span>
           </button>
+
+          {excludedCount > 0 && (
+            <button
+              type="button"
+              onClick={onRestoreAllExcluded}
+              className="glossy-pill glossy-pill-red px-3 py-1.5 text-xs gap-1 min-h-[38px]"
+              title="Reativar todos os itens marcados fora dos totais"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reativar ({excludedCount})</span>
+            </button>
+          )}
 
           {!presentationMode && (
             <button
@@ -445,97 +462,167 @@ export function CascadeExplorer({
                             <div className="border-t border-slate-200/75 divide-y divide-slate-200/60">
                               {sub.projects.map((proj) => {
                                 const isProjOpen = expandedProjects.has(proj.id);
+                                const isExcluded = Boolean(proj.excludedFromTotals);
                                 const prioMeta = PRIORITY_META[proj.priority];
                                 const hasNotes = Boolean(proj.notes);
                                 const missingValue = proj.estimatedValue === 0;
 
                                 return (
-                                  <div key={proj.id} className="bg-white/75">
-                                    {/* Linha Resumida Nível 3 */}
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        toggleSet(setExpandedProjects, proj.id)
-                                      }
-                                      aria-expanded={isProjOpen}
-                                      className="w-full text-left px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 hover:bg-sky-50/60 transition-colors cursor-pointer"
+                                  <div
+                                    key={proj.id}
+                                    className={cn(
+                                      "transition-colors",
+                                      isExcluded
+                                        ? "bg-rose-50/90 border-l-4 border-l-rose-500"
+                                        : "bg-white/75"
+                                    )}
+                                  >
+                                    {/* Linha Resumida Nível 3 com Checkbox de Exclusão */}
+                                    <div
+                                      className={cn(
+                                        "flex items-stretch transition-colors",
+                                        isExcluded
+                                          ? "hover:bg-rose-100/75"
+                                          : "hover:bg-sky-50/60"
+                                      )}
                                     >
-                                      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                                        {isProjOpen ? (
-                                          <ChevronDown className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5 sm:mt-0" />
-                                        ) : (
-                                          <ChevronRight className="w-4 h-4 text-[#4B5D82] shrink-0 mt-0.5 sm:mt-0" />
-                                        )}
+                                      <label
+                                        className="flex items-center justify-center pl-3.5 pr-1.5 py-2.5 cursor-pointer shrink-0"
+                                        title={
+                                          isExcluded
+                                            ? "Desmarcar para contabilizar novamente nos totais"
+                                            : "Marcar para mudar a cor da linha e não contabilizar nos totais"
+                                        }
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isExcluded}
+                                          onChange={(e) =>
+                                            onUpdateProject({
+                                              ...proj,
+                                              excludedFromTotals:
+                                                e.target.checked,
+                                            })
+                                          }
+                                          aria-label={`Desconsiderar ${proj.id} dos totais`}
+                                          className="w-4 h-4 rounded accent-rose-600 cursor-pointer"
+                                        />
+                                      </label>
 
-                                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-[#081940] border border-slate-200 shrink-0">
-                                          {proj.id}
-                                        </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          toggleSet(setExpandedProjects, proj.id)
+                                        }
+                                        aria-expanded={isProjOpen}
+                                        className="flex-1 text-left pr-3.5 pl-1.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 cursor-pointer min-w-0"
+                                      >
+                                        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                                          {isProjOpen ? (
+                                            <ChevronDown className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5 sm:mt-0" />
+                                          ) : (
+                                            <ChevronRight className="w-4 h-4 text-[#4B5D82] shrink-0 mt-0.5 sm:mt-0" />
+                                          )}
 
-                                        <span className="font-semibold text-xs sm:text-sm text-[#081940] line-clamp-2 sm:line-clamp-1">
-                                          {proj.title}
-                                        </span>
-
-                                        {hasNotes && (
                                           <span
-                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-900 border border-amber-400/50 shrink-0"
-                                            title={proj.notes}
-                                          >
-                                            <FileWarning className="w-3 h-3" />
-                                            Obs.
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex flex-wrap items-center gap-2 pl-6 lg:pl-0 shrink-0">
-                                        <span
-                                          className={cn(
-                                            "px-2 py-0.5 rounded-full text-[11px] font-bold border",
-                                            prioMeta.badgeBg,
-                                            prioMeta.badgeText,
-                                            prioMeta.badgeBorder
-                                          )}
-                                        >
-                                          P{proj.priority}
-                                        </span>
-
-                                        <span
-                                          className={cn(
-                                            "px-2.5 py-0.5 rounded-full text-[11px] font-bold border",
-                                            STATUS_BADGE_STYLES[proj.status]
-                                          )}
-                                        >
-                                          {proj.status}
-                                        </span>
-
-                                        <span className="text-[11px] font-semibold text-[#4B5D82] min-w-[66px] text-right">
-                                          {proj.forecastMonth
-                                            ? proj.forecastMonth.slice(0, 3)
-                                            : "A definir"}
-                                        </span>
-
-                                        <span
-                                          className={cn(
-                                            "font-heading font-extrabold text-xs sm:text-sm tabular-nums min-w-[110px] text-right",
-                                            missingValue
-                                              ? "text-amber-700"
-                                              : "text-[#081940]"
-                                          )}
-                                        >
-                                          {missingValue
-                                            ? "Sem valor"
-                                            : formatCurrency(proj.estimatedValue)}
-                                        </span>
-
-                                        {proj.approvedValue !== null && (
-                                          <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-teal-500/15 text-teal-900 tabular-nums">
-                                            Aprov.:{" "}
-                                            {formatCompactCurrency(
-                                              proj.approvedValue
+                                            className={cn(
+                                              "font-mono text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0",
+                                              isExcluded
+                                                ? "bg-rose-100 text-rose-900 border-rose-300"
+                                                : "bg-slate-100 text-[#081940] border-slate-200"
                                             )}
+                                          >
+                                            {proj.id}
                                           </span>
-                                        )}
-                                      </div>
-                                    </button>
+
+                                          <span
+                                            className={cn(
+                                              "font-semibold text-xs sm:text-sm line-clamp-2 sm:line-clamp-1",
+                                              isExcluded
+                                                ? "line-through text-rose-900/70"
+                                                : "text-[#081940]"
+                                            )}
+                                          >
+                                            {proj.title}
+                                          </span>
+
+                                          {isExcluded && (
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600/15 text-rose-900 border border-rose-400/50 shrink-0">
+                                              Fora dos totais
+                                            </span>
+                                          )}
+
+                                          {hasNotes && (
+                                            <span
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-900 border border-amber-400/50 shrink-0"
+                                              title={proj.notes}
+                                            >
+                                              <FileWarning className="w-3 h-3" />
+                                              Obs.
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2 pl-6 lg:pl-0 shrink-0">
+                                          <span
+                                            className={cn(
+                                              "px-2 py-0.5 rounded-full text-[11px] font-bold border",
+                                              prioMeta.badgeBg,
+                                              prioMeta.badgeText,
+                                              prioMeta.badgeBorder
+                                            )}
+                                          >
+                                            P{proj.priority}
+                                          </span>
+
+                                          <span
+                                            className={cn(
+                                              "px-2.5 py-0.5 rounded-full text-[11px] font-bold border",
+                                              STATUS_BADGE_STYLES[proj.status]
+                                            )}
+                                          >
+                                            {proj.status}
+                                          </span>
+
+                                          <span className="text-[11px] font-semibold text-[#4B5D82] min-w-[66px] text-right">
+                                            {proj.forecastMonth
+                                              ? proj.forecastMonth.slice(0, 3)
+                                              : "A definir"}
+                                          </span>
+
+                                          <span
+                                            className={cn(
+                                              "font-heading font-extrabold text-xs sm:text-sm tabular-nums min-w-[110px] text-right",
+                                              isExcluded
+                                                ? "line-through text-rose-700/75"
+                                                : missingValue
+                                                  ? "text-amber-700"
+                                                  : "text-[#081940]"
+                                            )}
+                                          >
+                                            {missingValue
+                                              ? "Sem valor"
+                                              : formatCurrency(proj.estimatedValue)}
+                                          </span>
+
+                                          {proj.approvedValue !== null && (
+                                            <span
+                                              className={cn(
+                                                "px-2 py-0.5 rounded-full text-[11px] font-extrabold tabular-nums",
+                                                isExcluded
+                                                  ? "line-through bg-rose-100 text-rose-800"
+                                                  : "bg-teal-500/15 text-teal-900"
+                                              )}
+                                            >
+                                              Aprov.:{" "}
+                                              {formatCompactCurrency(
+                                                proj.approvedValue
+                                              )}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </button>
+                                    </div>
 
                                     {/* Detalhes & Edição Inline Nível 4 */}
                                     {isProjOpen && (
