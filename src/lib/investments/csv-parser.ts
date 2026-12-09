@@ -234,3 +234,34 @@ export function parseBackupJson(jsonText: string): InvestmentProject[] {
   }
   return parsed.data.projects;
 }
+
+/**
+ * Decodifica arquivos CSV/JSON suportando UTF-8 (com ou sem BOM), UTF-16
+ * e arquivos ANSI / Windows-1252 gerados pelo Excel em português (Ç, Ã, Õ, –).
+ */
+export function decodeSpreadsheetBuffer(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xef &&
+    bytes[1] === 0xbb &&
+    bytes[2] === 0xbf
+  ) {
+    return new TextDecoder("utf-8").decode(bytes.subarray(3));
+  }
+
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  }
+
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  }
+
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}

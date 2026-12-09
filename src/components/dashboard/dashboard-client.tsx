@@ -32,6 +32,7 @@ import {
   summarizeByPriority,
 } from "@/lib/investments/analytics";
 import {
+  decodeSpreadsheetBuffer,
   parseBackupJson,
   parseInvestmentsCsv,
 } from "@/lib/investments/csv-parser";
@@ -175,7 +176,7 @@ export function DashboardClient({ user }: DashboardClientProps) {
 
   const handleImportFile = async (file: File) => {
     try {
-      const text = await file.text();
+      const text = decodeSpreadsheetBuffer(await file.arrayBuffer());
       let imported: InvestmentProject[];
       if (file.name.toLowerCase().endsWith(".csv")) {
         imported = parseInvestmentsCsv(text);

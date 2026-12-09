@@ -3,6 +3,7 @@ import path from "path";
 import { describe, expect, it } from "vitest";
 import {
   buildBackupPayload,
+  decodeSpreadsheetBuffer,
   parseBackupJson,
   parseCurrencyCell,
   parseInvestmentsCsv,
@@ -96,5 +97,21 @@ describe("csv-parser & analytics", () => {
 
     const byFactory = summarizeByDimension(projects, "factory");
     expect(byFactory.length).toBeGreaterThan(0);
+  });
+
+  it("decodes Windows-1252 Excel CSV bytes with Ç, Ã, Ô and en-dash cleanly", () => {
+    const win1252 = new Uint8Array([
+      0x53, 0x55, 0x42, 0x53, 0x54, 0x49, 0x54, 0x55, 0x49, 0xc7, 0xc3, 0x4f,
+      0x20, 0x96, 0x20, 0x52, 0x4f, 0x42, 0xd4,
+    ]);
+    expect(decodeSpreadsheetBuffer(win1252.buffer)).toBe("SUBSTITUIÇÃO – ROBÔ");
+
+    const utf8WithBom = new Uint8Array([
+      0xef, 0xbb, 0xbf,
+      ...new TextEncoder().encode("AQUISIÇÃO DE MÁQUINAS"),
+    ]);
+    expect(decodeSpreadsheetBuffer(utf8WithBom.buffer)).toBe(
+      "AQUISIÇÃO DE MÁQUINAS"
+    );
   });
 });
