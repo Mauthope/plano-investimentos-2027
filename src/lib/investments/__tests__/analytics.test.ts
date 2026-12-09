@@ -1,0 +1,84 @@
+import fs from "fs";
+import path from "path";
+import { describe, expect, it } from "vitest";
+import {
+  buildBackupPayload,
+  parseBackupJson,
+  parseCurrencyCell,
+  parseInvestmentsCsv,
+} from "@/lib/investments/csv-parser";
+import {
+  buildCascadeTree,
+  DEFAULT_FILTERS,
+  filterInvestments,
+  summarizeByDimension,
+  summarizeByPriority,
+} from "@/lib/investments/analytics";
+
+const SAMPLE_CSV = `PLANO DE INVESTIMENTOS | 2027,,,,,,,,,,,,,,,,,
+ID,Projeto Lançado,Fábrica,Unidade / Área,Categoria,Investimento / Projeto,Justificativa e benefício esperado,Prioridade,Status,Responsável,Previsão (mês),Valor estimado (R$),Valor aprovado (R$),Jan–Mar (R$),Abr–Jun (R$),Jul–Set (R$),Out–Dez (R$),Observações / decisão necessária
+CAP-001,Sim,PLANTA ALFA,SETOR A,Máquinas e equipamentos,AUTOMAÇÃO LINHA 1,Padronização operacional,1,Em estudo,Responsável A,,"R$ 1,250,000",,,,,,"Parcela 2028"
+CAP-002,Não,PLANTA BETA,SETOR B ,Infraestrutura,ADEQUAÇÃO PÁTIO,Melhoria estrutural,5,Para aprovação,Responsável B ,Fevereiro,"R$ 450,000",,,,,,
+CAP-003,Não,PLANTA GAMA,SETOR C,Tecnologia,SISTEMA SUPERVISÓRIO,Monitoramento remoto,5,Em estudo,Responsável C,Julho,,,,,,,
+CAP-004,,,,,,,,,,,,,,,,,
+CAP-005,,,,,,,,,,,"R$ 1,700,000",,,,,,`;
+
+describe("csv-parser & analytics", () => {
+  it("parses US-style and pt-BR currency formats accurately", () => {
+    expect(parseCurrencyCell("R$ 1,250,000")).toBe(1250000);
+    expect(parseCurrencyCell("R$ 120,000")).toBe(120000);
+    expect(parseCurrencyCell("R$ 1.250.000,50")).toBe(1250000.5);
+    expect(parseCurrencyCell("")).toBeNull();
+  });
+
+  it("ignores empty and total rows when parsing CSV", () => {
+    const projects = parseInvestmentsCsv(SAMPLE_CSV);
+    expect(projects).toHaveLength(3);
+    expect(projects[0].estimatedValue).toBe(1250000);
+    expect(projects[1].areaNormalized).toBe("SETOR B");
+    expect(projects[2].hasMissingEstimate).toBe(true);
+    expect(projects[2].estimatedValue).toBe(0);
+  });
+
+  it("validates backup JSON roundtrip", () => {
+    const projects = parseInvestmentsCsv(SAMPLE_CSV);
+    const payload = buildBackupPayload(projects);
+    const restored = parseBackupJson(JSON.stringify(payload));
+    expect(restored).toHaveLength(3);
+    expect(restored[0].id).toBe("CAP-001");
+  });
+
+  it("filters by priority and builds cascade tree collapsed-ready", () => {
+    const projects = parseInvestmentsCsv(SAMPLE_CSV);
+    const onlyP1 = filterInvestments(projects, {
+      ...DEFAULT_FILTERS,
+      priorities: [1],
+    });
+    expect(onlyP1).toHaveLength(1);
+    expect(onlyP1[0].id).toBe("CAP-001");
+
+    const tree = buildCascadeTree(projects, "priority_factory");
+    expect(tree).toHaveLength(2);
+    expect(tree[0].key).toBe("P1");
+    expect(tree[0].estimatedTotal).toBe(1250000);
+  });
+
+  it("validates local confidential seed structure when present on disk", () => {
+    const seedPath = path.join(
+      process.cwd(),
+      "dados-sigilosos",
+      "investimentos-2027-inicial.json"
+    );
+    if (!fs.existsSync(seedPath)) return;
+
+    const raw = fs.readFileSync(seedPath, "utf8");
+    const projects = parseBackupJson(raw);
+    expect(projects.length).toBeGreaterThan(0);
+
+    const byPriority = summarizeByPriority(projects);
+    expect(byPriority).toHaveLength(5);
+
+    const byFactory = summarizeByDimension(projects, "factory");
+    expect(byFactory.length).toBeGreaterThan(0);
+  });
+});
