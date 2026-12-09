@@ -37,6 +37,7 @@ import {
   parseInvestmentsCsv,
 } from "@/lib/investments/csv-parser";
 import {
+  clearLocalProjects,
   downloadBackupJson,
   loadLocalProjects,
   LocalStorageMeta,
@@ -187,10 +188,17 @@ export function DashboardClient({ user }: DashboardClientProps) {
         setProjects(imported);
         setStorageMeta(meta);
         setFilters(DEFAULT_FILTERS);
-        showToast(
-          "success",
-          `Planilha CSV carregada localmente (${imported.length} projetos).`
-        );
+        if (text.includes("\uFFFD")) {
+          showToast(
+            "error",
+            `CSV carregado (${imported.length} projetos), porém o arquivo já continha caracteres '' corrompidos. Use o Backup JSON ou exporte novamente do Excel.`
+          );
+        } else {
+          showToast(
+            "success",
+            `Planilha CSV carregada localmente (${imported.length} projetos).`
+          );
+        }
       } else {
         imported = parseBackupJson(text);
         const meta = saveLocalProjects(imported, "backup-json");
@@ -360,6 +368,27 @@ export function DashboardClient({ user }: DashboardClientProps) {
   const avgTicket =
     activeFilteredCount > 0 ? totalFilteredEstimated / activeFilteredCount : 0;
 
+  const hasCorruptedEncoding = useMemo(
+    () =>
+      projects.some((p) =>
+        `${p.title} ${p.justification} ${p.notes} ${p.areaNormalized} ${p.category} ${p.owner}`.includes(
+          "\uFFFD"
+        )
+      ),
+    [projects]
+  );
+
+  const handleClearLocalCache = () => {
+    clearLocalProjects();
+    setProjects([]);
+    setStorageMeta(null);
+    setFilters(DEFAULT_FILTERS);
+    showToast(
+      "success",
+      "Cache local limpo. Carregue o arquivo investimentos-2027-inicial.json ou seu CSV atualizado."
+    );
+  };
+
   const handleRestoreAllExcluded = () => {
     setProjects((prev) => {
       const next = prev.map((p) =>
@@ -435,6 +464,52 @@ export function DashboardClient({ user }: DashboardClientProps) {
             </div>
           )}
 
+          <input
+            ref={emptyUploadRef}
+            type="file"
+            accept=".json,.csv,application/json,text/csv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportFile(file);
+              e.target.value = "";
+            }}
+          />
+
+          {hasCorruptedEncoding && (
+            <div
+              role="alert"
+              className="glass-panel px-4 py-3.5 border-amber-400/75 bg-amber-50/95 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 text-xs font-semibold text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <span>
+                  Os dados salvos anteriormente no navegador ainda possuem caracteres
+                  corrompidos (&#65533;). Clique em <strong>Reimportar Arquivo</strong>{" "}
+                  com o arquivo <code>investimentos-2027-inicial.json</code> (ou CSV
+                  original do Excel) ou limpe o cache local.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => emptyUploadRef.current?.click()}
+                  className="glossy-pill glossy-pill-amber px-3.5 py-2 text-xs gap-1.5 min-h-[38px]"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Reimportar Arquivo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearLocalCache}
+                  className="glossy-pill glossy-pill-white px-3.5 py-2 text-xs min-h-[38px]"
+                >
+                  Limpar Cache Local
+                </button>
+              </div>
+            </div>
+          )}
+
           {hydrating ? (
             <div className="glass-panel p-10 text-center space-y-2">
               <p className="font-heading font-extrabold text-base text-[#081940]">
@@ -447,17 +522,6 @@ export function DashboardClient({ user }: DashboardClientProps) {
           ) : projects.length === 0 ? (
             /* Tela inicial quando acessado pela 1ª vez em um PC novo / Vercel sem base carregada */
             <section className="glass-panel p-6 sm:p-10 max-w-2xl mx-auto text-center space-y-5">
-              <input
-                ref={emptyUploadRef}
-                type="file"
-                accept=".json,.csv,application/json,text/csv"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleImportFile(file);
-                  e.target.value = "";
-                }}
-              />
               <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#0F2B7B] via-[#2563EB] to-[#00D2FF] flex items-center justify-center text-white shadow-lg ring-2 ring-white/80">
                 <FileSpreadsheet className="w-8 h-8" />
               </div>
