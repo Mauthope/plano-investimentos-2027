@@ -32,6 +32,7 @@ import {
   MONTHS_ORDER,
 } from "@/lib/formatters";
 import { parseCurrencyCell } from "@/lib/investments/csv-parser";
+import type { NewProjectPrefill } from "@/components/dashboard/new-project-modal";
 import { cn } from "@/lib/utils";
 
 interface CascadeExplorerProps {
@@ -43,7 +44,7 @@ interface CascadeExplorerProps {
   onRestoreAllExcluded: () => void;
   onUpdateProject: (updated: InvestmentProject) => void;
   onDeleteProject: (id: string) => void;
-  onOpenNewProject: () => void;
+  onOpenNewProject: (prefill?: NewProjectPrefill) => void;
 }
 
 const STATUS_BADGE_STYLES: Record<InvestmentStatus, string> = {
@@ -263,11 +264,11 @@ export function CascadeExplorer({
           {!presentationMode && (
             <button
               type="button"
-              onClick={onOpenNewProject}
+              onClick={() => onOpenNewProject()}
               className="glossy-pill glossy-pill-blue px-3.5 py-1.5 text-xs gap-1.5 min-h-[38px]"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Novo Projeto</span>
+              <span>Novo Investimento</span>
             </button>
           )}
         </div>
@@ -978,6 +979,42 @@ export function CascadeExplorer({
                                   </div>
                                 );
                               })}
+
+                              {!presentationMode && (
+                                <div className="px-3.5 py-2.5 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-semibold text-[#4B5D82]">
+                                    Adicionar novo lançamento diretamente neste grupo
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const prefill: NewProjectPrefill =
+                                        groupMode === "priority_factory"
+                                          ? {
+                                              priority: prioNum ?? 1,
+                                              factory: sub.key,
+                                              contextLabel: `${sub.label} • P${prioNum ?? 1}`,
+                                            }
+                                          : groupMode === "factory_area"
+                                            ? {
+                                                factory: group.key,
+                                                area: sub.key,
+                                                contextLabel: `${group.label} • ${sub.label}`,
+                                              }
+                                            : {
+                                                category: group.key,
+                                                factory: sub.key,
+                                                contextLabel: `${sub.label} • ${group.label}`,
+                                              };
+                                      onOpenNewProject(prefill);
+                                    }}
+                                    className="glossy-pill glossy-pill-blue px-3 py-1.5 text-xs gap-1 min-h-[36px]"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                    <span>Novo Investimento em {sub.label}</span>
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>

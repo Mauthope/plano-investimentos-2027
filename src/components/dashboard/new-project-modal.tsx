@@ -11,32 +11,46 @@ import { MONTHS_ORDER, normalizeAreaLabel } from "@/lib/formatters";
 import { PRIORITY_META, STATUS_ORDER } from "@/lib/investments/analytics";
 import { parseCurrencyCell } from "@/lib/investments/csv-parser";
 
+export interface NewProjectPrefill {
+  factory?: string;
+  area?: string;
+  category?: string;
+  priority?: InvestmentPriority;
+  contextLabel?: string;
+}
+
 interface NewProjectModalProps {
-  isOpen: boolean;
   existingFactories: string[];
+  existingAreas: string[];
   existingCategories: string[];
   nextSuggestedId: string;
+  prefill?: NewProjectPrefill | null;
   onClose: () => void;
   onCreate: (project: InvestmentProject) => void;
 }
 
 export function NewProjectModal({
-  isOpen,
   existingFactories,
+  existingAreas,
   existingCategories,
   nextSuggestedId,
+  prefill,
   onClose,
   onCreate,
 }: NewProjectModalProps) {
   const [id, setId] = useState(nextSuggestedId);
-  const [factory, setFactory] = useState(existingFactories[0] || "PLANTA 1");
-  const [area, setArea] = useState("");
+  const [factory, setFactory] = useState(
+    prefill?.factory || existingFactories[0] || "PLANTA 1"
+  );
+  const [area, setArea] = useState(prefill?.area || "");
   const [category, setCategory] = useState(
-    existingCategories[0] || "Máquinas e equipamentos"
+    prefill?.category || existingCategories[0] || "Máquinas e equipamentos"
   );
   const [title, setTitle] = useState("");
   const [justification, setJustification] = useState("");
-  const [priority, setPriority] = useState<InvestmentPriority>(1);
+  const [priority, setPriority] = useState<InvestmentPriority>(
+    prefill?.priority ?? 1
+  );
   const [status, setStatus] = useState<InvestmentStatus>("Em estudo");
   const [owner, setOwner] = useState("");
   const [forecastMonth, setForecastMonth] = useState("");
@@ -44,13 +58,11 @@ export function NewProjectModal({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!id.trim() || !title.trim() || !factory.trim()) {
-      setError("Informe ao menos Código (ID), Fábrica e Nome do Projeto.");
+      setError("Informe ao menos Código (ID), Fábrica e Nome do Investimento.");
       return;
     }
 
@@ -91,17 +103,24 @@ export function NewProjectModal({
       aria-labelledby="new-project-title"
     >
       <div className="glass-panel w-full max-w-2xl p-5 sm:p-6 bg-white/95 max-h-[90vh] overflow-y-auto custom-scrollbar">
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
-          <h2
-            id="new-project-title"
-            className="font-heading font-extrabold text-lg text-[#081940]"
-          >
-            Adicionar Novo Projeto de Investimento
-          </h2>
+        <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-200">
+          <div>
+            <h2
+              id="new-project-title"
+              className="font-heading font-extrabold text-lg text-[#081940]"
+            >
+              Adicionar Novo Investimento
+            </h2>
+            {prefill?.contextLabel && (
+              <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600/12 text-[#1D4ED8] border border-blue-500/30">
+                Pré-preenchido para: {prefill.contextLabel}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="glossy-pill glossy-pill-white w-10 h-10 flex items-center justify-center"
+            className="glossy-pill glossy-pill-white w-10 h-10 flex items-center justify-center shrink-0"
             aria-label="Fechar"
           >
             <X className="w-4 h-4" />
@@ -148,11 +167,17 @@ export function NewProjectModal({
               </span>
               <input
                 type="text"
+                list="areas-datalist"
                 value={area}
                 onChange={(e) => setArea(e.target.value)}
                 placeholder="Ex: FÁBRICA 1 / EXTRUSORA"
                 className="glass-input w-full px-3 py-2 rounded-xl text-xs font-semibold text-[#081940] min-h-[42px]"
               />
+              <datalist id="areas-datalist">
+                {existingAreas.map((a) => (
+                  <option key={a} value={a} />
+                ))}
+              </datalist>
             </label>
           </div>
 
@@ -315,7 +340,7 @@ export function NewProjectModal({
               className="glossy-pill glossy-pill-blue px-5 py-2 text-xs gap-1.5 min-h-[42px]"
             >
               <Plus className="w-4 h-4" />
-              <span>Salvar Projeto Localmente</span>
+              <span>Salvar Investimento Localmente</span>
             </button>
           </div>
         </form>

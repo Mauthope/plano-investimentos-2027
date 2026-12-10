@@ -51,7 +51,10 @@ import { PrioritySelectorBar } from "@/components/dashboard/priority-selector-ba
 import { FilterToolbar } from "@/components/dashboard/filter-toolbar";
 import { ExecutiveCharts } from "@/components/dashboard/executive-charts";
 import { CascadeExplorer } from "@/components/dashboard/cascade-explorer";
-import { NewProjectModal } from "@/components/dashboard/new-project-modal";
+import {
+  NewProjectModal,
+  type NewProjectPrefill,
+} from "@/components/dashboard/new-project-modal";
 
 interface DashboardClientProps {
   user: SessionUser;
@@ -69,6 +72,8 @@ export function DashboardClient({ user }: DashboardClientProps) {
   const [presentationMode, setPresentationMode] = useState(false);
   const enteredFullscreenRef = useRef(false);
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [newModalPrefill, setNewModalPrefill] =
+    useState<NewProjectPrefill | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -652,7 +657,22 @@ export function DashboardClient({ user }: DashboardClientProps) {
                 onRestoreAllExcluded={handleRestoreAllExcluded}
                 onUpdateProject={handleUpdateProject}
                 onDeleteProject={handleDeleteProject}
-                onOpenNewProject={() => setNewModalOpen(true)}
+                onOpenNewProject={(prefill) => {
+                  if (prefill) {
+                    setNewModalPrefill(prefill);
+                  } else {
+                    setNewModalPrefill({
+                      factory: filters.factory || undefined,
+                      area: filters.area || undefined,
+                      category: filters.category || undefined,
+                      priority:
+                        filters.priorities.length === 1
+                          ? filters.priorities[0]
+                          : undefined,
+                    });
+                  }
+                  setNewModalOpen(true);
+                }}
               />
 
               {/* 4. Barra de Filtros Intuitivos */}
@@ -698,14 +718,20 @@ export function DashboardClient({ user }: DashboardClientProps) {
 
       <AppFooter />
 
-      <NewProjectModal
-        isOpen={newModalOpen}
-        existingFactories={filterOptions.factories}
-        existingCategories={filterOptions.categories}
-        nextSuggestedId={nextSuggestedId}
-        onClose={() => setNewModalOpen(false)}
-        onCreate={handleCreateProject}
-      />
+      {newModalOpen && (
+        <NewProjectModal
+          existingFactories={filterOptions.factories}
+          existingAreas={filterOptions.areas}
+          existingCategories={filterOptions.categories}
+          nextSuggestedId={nextSuggestedId}
+          prefill={newModalPrefill}
+          onClose={() => {
+            setNewModalOpen(false);
+            setNewModalPrefill(null);
+          }}
+          onCreate={handleCreateProject}
+        />
+      )}
     </div>
   );
 }
