@@ -4,12 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Calculator,
   CheckCircle2,
   DollarSign,
-  Factory,
   FileSpreadsheet,
   FolderCheck,
   Layers,
+  Plus,
   ShieldCheck,
   Upload,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import type {
   InvestmentFilters,
   InvestmentPriority,
   InvestmentProject,
+  PortfolioKind,
 } from "@/types/investment";
 import {
   buildCascadeTree,
@@ -58,19 +60,47 @@ import { AuditLogsModal } from "@/components/admin/audit-logs-modal";
 
 interface DashboardClientProps {
   user: SessionUser;
-  initialProjects: InvestmentProject[];
+  initialInvestmentProjects: InvestmentProject[];
+  initialBudgetedProjects: InvestmentProject[];
 }
 
 export function DashboardClient({
   user,
-  initialProjects,
+  initialInvestmentProjects,
+  initialBudgetedProjects,
 }: DashboardClientProps) {
   const router = useRouter();
-  const [projects, setProjects] = useState<InvestmentProject[]>(initialProjects);
-  const [syncing, setSyncing] = useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
-    new Date().toISOString()
+  const [activePortfolio, setActivePortfolio] =
+    useState<PortfolioKind>("investment");
+  const [investmentProjects, setInvestmentProjects] = useState<
+    InvestmentProject[]
+  >(initialInvestmentProjects);
+  const [budgetedProjects, setBudgetedProjects] = useState<InvestmentProject[]>(
+    initialBudgetedProjects
   );
+  const projects =
+    activePortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+
+  const setPortfolioProjects = (
+    target: PortfolioKind,
+    updater:
+      | InvestmentProject[]
+      | ((prev: InvestmentProject[]) => InvestmentProject[])
+  ) => {
+    if (target === "budgeted") {
+      setBudgetedProjects(updater);
+    } else {
+      setInvestmentProjects(updater);
+    }
+  };
+
+  const handleSelectPortfolio = (next: PortfolioKind) => {
+    if (next === activePortfolio) return;
+    setActivePortfolio(next);
+    setFilters(DEFAULT_FILTERS);
+  };
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [filters, setFilters] = useState<InvestmentFilters>(DEFAULT_FILTERS);
   const [groupMode, setGroupMode] =
     useState<CascadeGroupMode>("priority_factory");
@@ -89,6 +119,12 @@ export function DashboardClient({
   const emptyUploadRef = useRef<HTMLInputElement | null>(null);
 
   const canEdit = user.role !== "viewer";
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      setLastSyncedAt(new Date().toISOString());
+    });
+  }, []);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -145,8 +181,11 @@ export function DashboardClient({
   };
 
   const handleExportBackup = async () => {
+    const targetPortfolio = activePortfolio;
     try {
-      const res = await fetch("/api/backup", { cache: "no-store" });
+      const res = await fetch(`/api/backup?portfolio=${targetPortfolio}`, {
+        cache: "no-store",
+      });
       if (!res.ok) {
         showToast("error", "Não foi possível gerar o Backup JSON.");
         return;
@@ -154,9 +193,12 @@ export function DashboardClient({
       const blob = await res.blob();
       const cd = res.headers.get("content-disposition") || "";
       const match = cd.match(/filename="([^"]+)"/);
+      const prefix =
+        targetPortfolio === "budgeted"
+          ? "backup-orcados-2027"
+          : "backup-investimentos-2027";
       const fileName =
-        match?.[1] ||
-        `backup-investimentos-2027-${new Date().toISOString().slice(0, 10)}.json`;
+        match?.[1] || `${prefix}-${new Date().toISOString().slice(0, 10)}.json`;
 
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -174,6 +216,7 @@ export function DashboardClient({
 
   const handleImportFile = async (file: File) => {
     if (!canEdit) return;
+    const targetPortfolio = activePortfolio;
     setSyncing(true);
     try {
       const text = decodeSpreadsheetBuffer(await file.arrayBuffer());
@@ -190,6 +233,7 @@ export function DashboardClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          portfolio: targetPortfolio,
           mode: "replace",
           source: isCsv ? "csv" : "json",
           projects: imported,
@@ -203,18 +247,20 @@ export function DashboardClient({
         throw new Error(json.error || "Falha ao importar no Supabase.");
       }
 
-      setProjects(json.projects);
+      setPortfolioProjects(targetPortfolio, json.projects);
       setLastSyncedAt(new Date().toISOString());
       setFilters(DEFAULT_FILTERS);
+      const portfolioLabel =
+        targetPortfolio === "budgeted" ? "Orçados" : "Investimentos";
       if (isCsv && text.includes("\uFFFD")) {
         showToast(
           "error",
-          `CSV enviado (${json.projects.length} projetos), porém o arquivo já continha caracteres '' corrompidos.`
+          `CSV enviado em ${portfolioLabel} (${json.projects.length} projetos), porém o arquivo já continha caracteres '' corrompidos.`
         );
       } else {
         showToast(
           "success",
-          `${isCsv ? "Planilha CSV" : "Backup JSON"} sincronizado no Supabase (${json.projects.length} projetos).`
+          `${isCsv ? "Planilha CSV" : "Backup JSON"} sincronizado em ${portfolioLabel} (${json.projects.length} projetos).`
         );
       }
     } catch (err) {
@@ -231,8 +277,10 @@ export function DashboardClient({
 
   const handleUpdateProject = async (updated: InvestmentProject) => {
     if (!canEdit) return;
-    const snapshot = projects;
-    setProjects((prev) =>
+    const targetPortfolio = activePortfolio;
+    const snapshot =
+      targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+    setPortfolioProjects(targetPortfolio, (prev) =>
       prev.map((p) =>
         p.id === updated.id
           ? {
@@ -249,7 +297,11 @@ export function DashboardClient({
       const res = await fetch("/api/investments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project: updated, isNew: false }),
+        body: JSON.stringify({
+          portfolio: targetPortfolio,
+          project: updated,
+          isNew: false,
+        }),
       });
       const json = (await res.json()) as {
         project?: InvestmentProject;
@@ -258,12 +310,12 @@ export function DashboardClient({
       if (!res.ok || !json.project) {
         throw new Error(json.error || "Erro ao salvar no banco.");
       }
-      setProjects((prev) =>
+      setPortfolioProjects(targetPortfolio, (prev) =>
         prev.map((p) => (p.id === json.project!.id ? json.project! : p))
       );
       setLastSyncedAt(new Date().toISOString());
     } catch (err) {
-      setProjects(snapshot);
+      setPortfolioProjects(targetPortfolio, snapshot);
       showToast(
         "error",
         err instanceof Error ? err.message : "Erro ao salvar no Supabase."
@@ -275,13 +327,17 @@ export function DashboardClient({
 
   const handleDeleteProject = async (id: string) => {
     if (!canEdit) return;
-    const snapshot = projects;
-    setProjects((prev) => prev.filter((p) => p.id !== id));
+    const targetPortfolio = activePortfolio;
+    const snapshot =
+      targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+    setPortfolioProjects(targetPortfolio, (prev) =>
+      prev.filter((p) => p.id !== id)
+    );
     setSyncing(true);
 
     try {
       const res = await fetch(
-        `/api/investments?code=${encodeURIComponent(id)}`,
+        `/api/investments?code=${encodeURIComponent(id)}&portfolio=${targetPortfolio}`,
         { method: "DELETE" }
       );
       const json = (await res.json()) as { error?: string };
@@ -289,9 +345,9 @@ export function DashboardClient({
         throw new Error(json.error || "Erro ao remover projeto.");
       }
       setLastSyncedAt(new Date().toISOString());
-      showToast("success", `Investimento ${id} removido do Supabase.`);
+      showToast("success", `Registro ${id} removido do Supabase.`);
     } catch (err) {
-      setProjects(snapshot);
+      setPortfolioProjects(targetPortfolio, snapshot);
       showToast(
         "error",
         err instanceof Error ? err.message : "Erro ao remover do Supabase."
@@ -303,9 +359,11 @@ export function DashboardClient({
 
   const handleCreateProject = async (project: InvestmentProject) => {
     if (!canEdit) return;
-    const snapshot = projects;
-    const exists = projects.some((p) => p.id === project.id);
-    setProjects((prev) =>
+    const targetPortfolio = activePortfolio;
+    const snapshot =
+      targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+    const exists = snapshot.some((p) => p.id === project.id);
+    setPortfolioProjects(targetPortfolio, (prev) =>
       exists
         ? prev.map((p) => (p.id === project.id ? project : p))
         : [project, ...prev]
@@ -316,22 +374,26 @@ export function DashboardClient({
       const res = await fetch("/api/investments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project, isNew: !exists }),
+        body: JSON.stringify({
+          portfolio: targetPortfolio,
+          project,
+          isNew: !exists,
+        }),
       });
       const json = (await res.json()) as {
         project?: InvestmentProject;
         error?: string;
       };
       if (!res.ok || !json.project) {
-        throw new Error(json.error || "Erro ao criar investimento.");
+        throw new Error(json.error || "Erro ao criar projeto.");
       }
-      setProjects((prev) =>
+      setPortfolioProjects(targetPortfolio, (prev) =>
         prev.map((p) => (p.id === json.project!.id ? json.project! : p))
       );
       setLastSyncedAt(new Date().toISOString());
-      showToast("success", `Investimento ${json.project.id} salvo no Supabase.`);
+      showToast("success", `Projeto ${json.project.id} salvo no Supabase.`);
     } catch (err) {
-      setProjects(snapshot);
+      setPortfolioProjects(targetPortfolio, snapshot);
       showToast(
         "error",
         err instanceof Error ? err.message : "Erro ao criar no Supabase."
@@ -343,8 +405,10 @@ export function DashboardClient({
 
   const handleRestoreAllExcluded = async () => {
     if (!canEdit) return;
-    const snapshot = projects;
-    setProjects((prev) =>
+    const targetPortfolio = activePortfolio;
+    const snapshot =
+      targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+    setPortfolioProjects(targetPortfolio, (prev) =>
       prev.map((p) =>
         p.excludedFromTotals ? { ...p, excludedFromTotals: false } : p
       )
@@ -354,6 +418,8 @@ export function DashboardClient({
     try {
       const res = await fetch("/api/investments/restore-excluded", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ portfolio: targetPortfolio }),
       });
       if (!res.ok) {
         throw new Error("Erro ao reativar itens no Supabase.");
@@ -364,7 +430,7 @@ export function DashboardClient({
         "Todos os itens voltaram a ser contabilizados nos totais."
       );
     } catch (err) {
-      setProjects(snapshot);
+      setPortfolioProjects(targetPortfolio, snapshot);
       showToast(
         "error",
         err instanceof Error ? err.message : "Erro ao reativar itens."
@@ -434,9 +500,29 @@ export function DashboardClient({
     return { ...baseOpts, areas: areaOpts.areas };
   }, [projects, filters.factory]);
 
-  const totalAllPortfolio = useMemo(
-    () => projects.reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
-    [projects]
+  const totalInvestmentAll = useMemo(
+    () =>
+      investmentProjects.reduce(
+        (acc, p) => acc + getEffectiveEstimatedValue(p),
+        0
+      ),
+    [investmentProjects]
+  );
+  const investmentActiveCount = useMemo(
+    () => investmentProjects.filter((p) => !p.excludedFromTotals).length,
+    [investmentProjects]
+  );
+  const totalBudgetedAll = useMemo(
+    () =>
+      budgetedProjects.reduce(
+        (acc, p) => acc + getEffectiveEstimatedValue(p),
+        0
+      ),
+    [budgetedProjects]
+  );
+  const budgetedActiveCount = useMemo(
+    () => budgetedProjects.filter((p) => !p.excludedFromTotals).length,
+    [budgetedProjects]
   );
   const totalFilteredEstimated = useMemo(
     () =>
@@ -480,9 +566,13 @@ export function DashboardClient({
       ).length,
     [filteredProjects]
   );
-  const topFactory = factorySummaries[0] ?? null;
   const avgTicket =
     activeFilteredCount > 0 ? totalFilteredEstimated / activeFilteredCount : 0;
+
+  const allKnownOptions = useMemo(() => {
+    const merged = [...investmentProjects, ...budgetedProjects];
+    return extractFilterOptions(merged);
+  }, [investmentProjects, budgetedProjects]);
 
   const togglePriorityFilter = (prio: InvestmentPriority) => {
     setFilters((prev) => {
@@ -495,15 +585,18 @@ export function DashboardClient({
   };
 
   const nextSuggestedId = useMemo(() => {
+    const prefix = activePortfolio === "budgeted" ? "ORC" : "INV";
+    const regex = new RegExp(`^${prefix}-(\\d+)$`, "i");
     const nums = projects
       .map((p) => {
-        const m = p.id.match(/INV-(\d+)/i);
+        const m = p.id.match(regex);
         return m ? Number(m[1]) : 0;
       })
       .filter((n) => Number.isFinite(n));
-    const max = nums.length > 0 ? Math.max(...nums) : 108;
-    return `INV-${String(max + 1).padStart(3, "0")}`;
-  }, [projects]);
+    const fallbackBase = activePortfolio === "budgeted" ? 0 : 108;
+    const max = nums.length > 0 ? Math.max(...nums) : fallbackBase;
+    return `${prefix}-${String(max + 1).padStart(3, "0")}`;
+  }, [projects, activePortfolio]);
 
   return (
     <div className="min-h-screen flex flex-col justify-between">
@@ -566,27 +659,164 @@ export function DashboardClient({
             }}
           />
 
+          {/* 1. Seleção Principal de Prioridade (1 a 3) */}
+          <PrioritySelectorBar
+            summaries={prioritySummariesForSelector}
+            selectedPriorities={filters.priorities}
+            portfolio={activePortfolio}
+            onChangePriorities={(next) =>
+              setFilters((prev) => ({ ...prev, priorities: next }))
+            }
+          />
+
+          {/* 2. KPIs Consolidados (KPI 1 e KPI 2 alternam Investimento × Orçado) */}
+          <section
+            aria-label="Indicadores Consolidados"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
+          >
+            <MetricCard
+              title="Valor Estimado Investimento"
+              value={formatCurrency(
+                activePortfolio === "investment"
+                  ? totalFilteredEstimated
+                  : totalInvestmentAll
+              )}
+              icon={DollarSign}
+              accentColor="cyan"
+              onClick={() => handleSelectPortfolio("investment")}
+              isActive={activePortfolio === "investment"}
+              actionHint={
+                activePortfolio === "investment"
+                  ? "Em exibição"
+                  : "Clique para abrir"
+              }
+              badge={{
+                label:
+                  activePortfolio === "investment"
+                    ? `${formatPercent(totalFilteredEstimated, totalInvestmentAll)} do plano total`
+                    : `${investmentActiveCount} projetos ativos`,
+                sentiment: "info",
+              }}
+              subtitle={
+                activePortfolio === "investment"
+                  ? `Plano completo: ${formatCurrency(totalInvestmentAll)}`
+                  : "Clique para voltar aos investimentos"
+              }
+            />
+
+            <MetricCard
+              title="Valor Estimado Orçado"
+              value={formatCurrency(
+                activePortfolio === "budgeted"
+                  ? totalFilteredEstimated
+                  : totalBudgetedAll
+              )}
+              icon={Calculator}
+              accentColor="amber"
+              onClick={() => handleSelectPortfolio("budgeted")}
+              isActive={activePortfolio === "budgeted"}
+              actionHint={
+                activePortfolio === "budgeted"
+                  ? "Em exibição"
+                  : "Clique para abrir"
+              }
+              badge={{
+                label:
+                  activePortfolio === "budgeted"
+                    ? totalBudgetedAll > 0
+                      ? `${formatPercent(totalFilteredEstimated, totalBudgetedAll)} do total orçado`
+                      : "Carteira aberta"
+                    : budgetedActiveCount > 0
+                      ? `${budgetedActiveCount} projetos orçados`
+                      : "Aguardando carga",
+                sentiment: budgetedActiveCount > 0 ? "positive" : "neutral",
+              }}
+              subtitle={
+                activePortfolio === "budgeted"
+                  ? `Total orçado: ${formatCurrency(totalBudgetedAll)}`
+                  : "Clique para acessar projetos orçados"
+              }
+            />
+
+            <MetricCard
+              title="Projetos Selecionados"
+              value={`${activeFilteredCount} projetos`}
+              icon={Layers}
+              accentColor="violet"
+              badge={{
+                label:
+                  excludedFilteredCount > 0
+                    ? `${excludedFilteredCount} fora dos totais`
+                    : missingPriceCount > 0
+                      ? `${missingPriceCount} sem valor estimado`
+                      : "100% orçados",
+                sentiment:
+                  excludedFilteredCount > 0 || missingPriceCount > 0
+                    ? "negative"
+                    : "positive",
+              }}
+              subtitle={`Ticket médio: ${formatCompactCurrency(avgTicket)} / projeto`}
+            />
+
+            <MetricCard
+              title="Decisão & Aprovações"
+              value={
+                totalFilteredApproved > 0
+                  ? formatCurrency(totalFilteredApproved)
+                  : formatCurrency(approvedStatusSum)
+              }
+              icon={FolderCheck}
+              accentColor="emerald"
+              badge={{
+                label: `Para aprovação: ${formatCompactCurrency(forApprovalSum)}`,
+                sentiment: "neutral",
+              }}
+              subtitle={
+                totalFilteredApproved > 0
+                  ? "Soma dos valores aprovados preenchidos"
+                  : `Já marcados como Aprovado: ${formatCompactCurrency(approvedStatusSum)}`
+              }
+            />
+          </section>
+
           {projects.length === 0 ? (
             <section className="glass-panel p-6 sm:p-10 max-w-2xl mx-auto text-center space-y-5">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#0F2B7B] via-[#2563EB] to-[#00D2FF] flex items-center justify-center text-white shadow-lg ring-2 ring-white/80">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#B45309] via-[#D97706] to-[#F59E0B] flex items-center justify-center text-white shadow-lg ring-2 ring-white/80">
                 <FileSpreadsheet className="w-8 h-8" />
               </div>
               <div className="space-y-2">
                 <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-[#081940]">
-                  Nenhum investimento cadastrado no banco
+                  {activePortfolio === "budgeted"
+                    ? "Nenhum projeto orçado cadastrado ainda"
+                    : "Nenhum investimento cadastrado no banco"}
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#4B5D82] leading-relaxed">
-                  Importe a planilha <strong className="text-[#081940]">CSV</strong>{" "}
-                  ou um <strong className="text-[#081940]">Backup JSON</strong>{" "}
-                  para popular o banco online do Supabase.
+                  {activePortfolio === "budgeted"
+                    ? "Esta carteira é independente do Valor Estimado Investimento. Cadastre projetos manualmente ou importe a planilha CSV / Backup JSON para popular os projetos orçados."
+                    : "Importe a planilha CSV ou um Backup JSON para popular o banco online do Supabase."}
                 </p>
               </div>
               {canEdit && (
                 <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
+                    onClick={() => {
+                      setNewModalPrefill(null);
+                      setNewModalOpen(true);
+                    }}
+                    className="glossy-pill glossy-pill-navy px-5 py-3 text-sm gap-2 min-h-[48px]"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>
+                      {activePortfolio === "budgeted"
+                        ? "Cadastrar Projeto Orçado"
+                        : "Cadastrar Investimento"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => emptyUploadRef.current?.click()}
-                    className="glossy-pill glossy-pill-blue px-6 py-3 text-sm gap-2 min-h-[48px]"
+                    className="glossy-pill glossy-pill-blue px-5 py-3 text-sm gap-2 min-h-[48px]"
                   >
                     <Upload className="w-4 h-4" />
                     <span>Importar Planilha CSV ou Backup JSON</span>
@@ -600,94 +830,6 @@ export function DashboardClient({
             </section>
           ) : (
             <>
-              {/* 1. Seleção Principal de Prioridade (1 a 5) */}
-              <PrioritySelectorBar
-                summaries={prioritySummariesForSelector}
-                selectedPriorities={filters.priorities}
-                onChangePriorities={(next) =>
-                  setFilters((prev) => ({ ...prev, priorities: next }))
-                }
-              />
-
-              {/* 2. KPIs Consolidados */}
-              <section
-                aria-label="Indicadores Consolidados"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
-              >
-                <MetricCard
-                  title="Valor Estimado (Recorte)"
-                  value={formatCurrency(totalFilteredEstimated)}
-                  icon={DollarSign}
-                  accentColor="cyan"
-                  badge={{
-                    label: `${formatPercent(totalFilteredEstimated, totalAllPortfolio)} do plano total`,
-                    sentiment: "info",
-                  }}
-                  subtitle={`Plano completo: ${formatCurrency(totalAllPortfolio)}`}
-                />
-
-                <MetricCard
-                  title="Projetos Selecionados"
-                  value={`${activeFilteredCount} projetos`}
-                  icon={Layers}
-                  accentColor="violet"
-                  badge={{
-                    label:
-                      excludedFilteredCount > 0
-                        ? `${excludedFilteredCount} fora dos totais`
-                        : missingPriceCount > 0
-                          ? `${missingPriceCount} sem valor estimado`
-                          : "100% orçados",
-                    sentiment:
-                      excludedFilteredCount > 0 || missingPriceCount > 0
-                        ? "negative"
-                        : "positive",
-                  }}
-                  subtitle={`Ticket médio: ${formatCompactCurrency(avgTicket)} / projeto`}
-                />
-
-                <MetricCard
-                  title="Decisão & Aprovações"
-                  value={
-                    totalFilteredApproved > 0
-                      ? formatCurrency(totalFilteredApproved)
-                      : formatCurrency(approvedStatusSum)
-                  }
-                  icon={FolderCheck}
-                  accentColor="emerald"
-                  badge={{
-                    label: `Para aprovação: ${formatCompactCurrency(forApprovalSum)}`,
-                    sentiment: "neutral",
-                  }}
-                  subtitle={
-                    totalFilteredApproved > 0
-                      ? "Soma dos valores aprovados preenchidos"
-                      : `Já marcados como Aprovado: ${formatCompactCurrency(approvedStatusSum)}`
-                  }
-                />
-
-                <MetricCard
-                  title="Maior Concentração"
-                  value={topFactory ? topFactory.label : "—"}
-                  icon={Factory}
-                  accentColor="amber"
-                  badge={{
-                    label: topFactory
-                      ? `${topFactory.count} proj. • ${formatPercent(
-                          topFactory.estimatedTotal,
-                          totalFilteredEstimated
-                        )}`
-                      : "Sem dados",
-                    sentiment: "neutral",
-                  }}
-                  subtitle={
-                    topFactory
-                      ? `${formatCurrency(topFactory.estimatedTotal)} no recorte`
-                      : undefined
-                  }
-                />
-              </section>
-
               {/* 3. Visualização Progressiva em Cascata */}
               <CascadeExplorer
                 groups={cascadeGroups}
@@ -695,6 +837,10 @@ export function DashboardClient({
                 onChangeGroupMode={setGroupMode}
                 presentationMode={presentationMode}
                 canEdit={canEdit}
+                portfolio={activePortfolio}
+                existingFactories={allKnownOptions.factories}
+                existingAreas={allKnownOptions.areas}
+                existingCategories={allKnownOptions.categories}
                 excludedCount={excludedFilteredCount}
                 onRestoreAllExcluded={() => {
                   void handleRestoreAllExcluded();
@@ -769,9 +915,10 @@ export function DashboardClient({
 
       {newModalOpen && canEdit && (
         <NewProjectModal
-          existingFactories={filterOptions.factories}
-          existingAreas={filterOptions.areas}
-          existingCategories={filterOptions.categories}
+          portfolio={activePortfolio}
+          existingFactories={allKnownOptions.factories}
+          existingAreas={allKnownOptions.areas}
+          existingCategories={allKnownOptions.categories}
           nextSuggestedId={nextSuggestedId}
           prefill={newModalPrefill}
           onClose={() => {

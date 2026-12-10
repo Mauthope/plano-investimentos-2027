@@ -13,8 +13,8 @@ import { MONTHS_ORDER } from "@/lib/formatters";
 export const PRIORITY_META: Record<InvestmentPriority, PriorityMeta> = {
   1: {
     priority: 1,
-    label: "Prioridade 1 — Crítica",
-    shortLabel: "P1 Crítica",
+    label: "Prioridade 1 — Importante e urgente",
+    shortLabel: "P1 • Importante e urgente",
     description: "Segurança, NR-12, continuidade imediata e retorno urgente",
     gradient: "linear-gradient(135deg, #9F1239 0%, #E11D48 55%, #FB7185 100%)",
     pillClass: "glossy-pill-red",
@@ -25,9 +25,9 @@ export const PRIORITY_META: Record<InvestmentPriority, PriorityMeta> = {
   },
   2: {
     priority: 2,
-    label: "Prioridade 2 — Alta",
-    shortLabel: "P2 Alta",
-    description: "Ganhos rápidos de eficiência, qualidade e ergonomia",
+    label: "Prioridade 2 — Importante mas não urgente",
+    shortLabel: "P2 • Importante mas não urgente",
+    description: "Ganhos relevantes de eficiência, qualidade e ergonomia",
     gradient: "linear-gradient(135deg, #B45309 0%, #D97706 55%, #F59E0B 100%)",
     pillClass: "glossy-pill-amber",
     badgeBg: "bg-amber-500/12",
@@ -37,39 +37,15 @@ export const PRIORITY_META: Record<InvestmentPriority, PriorityMeta> = {
   },
   3: {
     priority: 3,
-    label: "Prioridade 3 — Média",
-    shortLabel: "P3 Média",
-    description: "Expansão de capacidade, infraestrutura e logística",
+    label: "Prioridade 3 — Necessário mas pode esperar",
+    shortLabel: "P3 • Necessário mas pode esperar",
+    description: "Expansão, melhorias planejadas e iniciativas que podem aguardar",
     gradient: "linear-gradient(135deg, #0F2B7B 0%, #2563EB 58%, #00A8E8 100%)",
     pillClass: "glossy-pill-blue",
     badgeBg: "bg-blue-600/12",
     badgeText: "text-blue-950",
     badgeBorder: "border-blue-500/35",
     barColor: "#2563EB",
-  },
-  4: {
-    priority: 4,
-    label: "Prioridade 4 — Planejada",
-    shortLabel: "P4 Planejada",
-    description: "Melhorias táticas, contingências e adequações",
-    gradient: "linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)",
-    pillClass: "glossy-pill-violet",
-    badgeBg: "bg-violet-500/12",
-    badgeText: "text-violet-950",
-    badgeBorder: "border-violet-400/40",
-    barColor: "#7C3AED",
-  },
-  5: {
-    priority: 5,
-    label: "Prioridade 5 — Oportunidade",
-    shortLabel: "P5 Oportun.",
-    description: "Automação avançada, ambiente e longo prazo",
-    gradient: "linear-gradient(135deg, #0F766E 0%, #0D9488 55%, #14B8A6 100%)",
-    pillClass: "glossy-pill-emerald",
-    badgeBg: "bg-teal-500/12",
-    badgeText: "text-teal-900",
-    badgeBorder: "border-teal-400/45",
-    barColor: "#0D9488",
   },
 };
 
@@ -154,7 +130,7 @@ export function summarizeByPriority(
     (acc, p) => acc + getEffectiveEstimatedValue(p),
     0
   );
-  const priorities: InvestmentPriority[] = [1, 2, 3, 4, 5];
+  const priorities: InvestmentPriority[] = [1, 2, 3];
 
   return priorities.map((prio) => {
     const items = projects.filter((p) => p.priority === prio);

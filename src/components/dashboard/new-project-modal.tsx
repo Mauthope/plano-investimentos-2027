@@ -6,6 +6,7 @@ import type {
   InvestmentPriority,
   InvestmentProject,
   InvestmentStatus,
+  PortfolioKind,
 } from "@/types/investment";
 import { MONTHS_ORDER, normalizeAreaLabel } from "@/lib/formatters";
 import { PRIORITY_META, STATUS_ORDER } from "@/lib/investments/analytics";
@@ -20,6 +21,7 @@ export interface NewProjectPrefill {
 }
 
 interface NewProjectModalProps {
+  portfolio?: PortfolioKind;
   existingFactories: string[];
   existingAreas: string[];
   existingCategories: string[];
@@ -30,6 +32,7 @@ interface NewProjectModalProps {
 }
 
 export function NewProjectModal({
+  portfolio = "investment",
   existingFactories,
   existingAreas,
   existingCategories,
@@ -40,7 +43,7 @@ export function NewProjectModal({
 }: NewProjectModalProps) {
   const [id, setId] = useState(nextSuggestedId);
   const [factory, setFactory] = useState(
-    prefill?.factory || existingFactories[0] || "PLANTA 1"
+    prefill?.factory || existingFactories[0] || "A DEFINIR"
   );
   const [area, setArea] = useState(prefill?.area || "");
   const [category, setCategory] = useState(
@@ -109,7 +112,9 @@ export function NewProjectModal({
               id="new-project-title"
               className="font-heading font-extrabold text-lg text-[#081940]"
             >
-              Adicionar Novo Investimento
+              {portfolio === "budgeted"
+                ? "Adicionar Novo Projeto Orçado"
+                : "Adicionar Novo Investimento"}
             </h2>
             {prefill?.contextLabel && (
               <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600/12 text-[#1D4ED8] border border-blue-500/30">
@@ -207,7 +212,7 @@ export function NewProjectModal({
                 }
                 className="glass-input w-full px-2.5 py-2 rounded-xl text-xs font-bold text-[#081940] min-h-[42px]"
               >
-                {[1, 2, 3, 4, 5].map((p) => (
+                {[1, 2, 3].map((p) => (
                   <option key={p} value={p}>
                     {PRIORITY_META[p as InvestmentPriority].shortLabel}
                   </option>

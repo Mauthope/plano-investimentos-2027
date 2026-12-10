@@ -96,13 +96,13 @@ export function ExecutiveCharts({
       aria-label="Gráficos Executivos"
       className="grid grid-cols-1 lg:grid-cols-2 gap-4"
     >
-      {/* Gráfico 1: Prioridade 1 a 5 */}
+      {/* Gráfico 1: Prioridade 1 a 3 */}
       <div className="glass-panel p-4 sm:p-5 space-y-3.5 min-w-0">
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/70">
           <div className="flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-[#2563EB] shrink-0" />
             <h3 className="font-heading font-extrabold text-sm sm:text-base text-[#081940]">
-              Consolidado por Prioridade (1 a 5)
+              Consolidado por Prioridade (1 a 3)
             </h3>
           </div>
           <span className="text-[11px] font-bold text-[#4B5D82]">

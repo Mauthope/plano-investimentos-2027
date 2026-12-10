@@ -1,4 +1,6 @@
-export type InvestmentPriority = 1 | 2 | 3 | 4 | 5;
+export type InvestmentPriority = 1 | 2 | 3;
+
+export type PortfolioKind = "investment" | "budgeted";
 
 export type InvestmentStatus =
   | "Em estudo"
@@ -112,6 +114,7 @@ export interface CascadeProjectGroup {
 export interface InvestmentBackupPayload {
   schemaVersion: 1;
   app: "plano-investimentos-2027";
+  portfolio?: PortfolioKind;
   exportedAt: string;
   projectCount: number;
   totalEstimated: number;

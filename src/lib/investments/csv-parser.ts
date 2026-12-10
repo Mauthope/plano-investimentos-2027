@@ -4,6 +4,7 @@ import {
   InvestmentPriority,
   InvestmentProject,
   InvestmentStatus,
+  PortfolioKind,
 } from "@/types/investment";
 import { normalizeAreaLabel, normalizeMonthName } from "@/lib/formatters";
 
@@ -16,13 +17,12 @@ export const investmentProjectSchema = z.object({
   category: z.string().trim().min(1),
   title: z.string().trim().min(1),
   justification: z.string().trim(),
-  priority: z.union([
-    z.literal(1),
-    z.literal(2),
-    z.literal(3),
-    z.literal(4),
-    z.literal(5),
-  ]),
+  priority: z.preprocess((val) => {
+    const n = typeof val === "number" ? val : Number.parseInt(String(val ?? ""), 10);
+    if (n === 1 || n === 2 || n === 3) return n;
+    if (n === 4 || n === 5) return 3;
+    return val;
+  }, z.union([z.literal(1), z.literal(2), z.literal(3)])),
   status: z.enum(["Em estudo", "Em cotação", "Para aprovação", "Aprovado"]),
   owner: z.string().trim(),
   forecastMonth: z.string().trim(),
@@ -41,6 +41,7 @@ export const investmentProjectSchema = z.object({
 export const backupPayloadSchema = z.object({
   schemaVersion: z.literal(1),
   app: z.literal("plano-investimentos-2027"),
+  portfolio: z.enum(["investment", "budgeted"]).optional(),
   exportedAt: z.string().optional(),
   projectCount: z.number().int().nonnegative().optional(),
   totalEstimated: z.number().nonnegative().optional(),
@@ -139,7 +140,8 @@ function normalizeStatus(raw: string | undefined): InvestmentStatus {
 
 function normalizePriority(raw: string | undefined): InvestmentPriority {
   const n = Number.parseInt((raw ?? "").trim(), 10);
-  if (n >= 1 && n <= 5) return n as InvestmentPriority;
+  if (n === 1) return 1;
+  if (n === 2) return 2;
   return 3;
 }
 
@@ -202,12 +204,14 @@ export function parseInvestmentsCsv(csvText: string): InvestmentProject[] {
 }
 
 export function buildBackupPayload(
-  projects: InvestmentProject[]
+  projects: InvestmentProject[],
+  portfolio: PortfolioKind = "investment"
 ): InvestmentBackupPayload {
   const totalEstimated = projects.reduce((acc, p) => acc + p.estimatedValue, 0);
   return {
     schemaVersion: 1,
     app: "plano-investimentos-2027",
+    portfolio,
     exportedAt: new Date().toISOString(),
     projectCount: projects.length,
     totalEstimated,

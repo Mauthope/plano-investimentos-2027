@@ -13,6 +13,7 @@ import type {
   InvestmentPriority,
   InvestmentProject,
   InvestmentStatus,
+  PortfolioKind,
 } from "@/types/investment";
 
 let cachedClient: SupabaseClient | null = null;
@@ -35,9 +36,8 @@ function normalizeNullableNumber(raw: unknown): number | null {
 
 function normalizeProjectRow(raw: Record<string, unknown>): InvestmentProject {
   const prioNum = Number(raw.priority ?? 3);
-  const priority = (
-    prioNum >= 1 && prioNum <= 5 ? prioNum : 3
-  ) as InvestmentPriority;
+  const priority: InvestmentPriority =
+    prioNum === 1 ? 1 : prioNum === 2 ? 2 : 3;
 
   return {
     id: String(raw.code ?? ""),
@@ -341,9 +341,16 @@ export async function dbListAuditLogs(limit = 100): Promise<AuditLogRecord[]> {
   });
 }
 
-export async function dbListProjects(): Promise<InvestmentProject[]> {
+function getProjectRpcPrefix(portfolio: PortfolioKind): string {
+  return portfolio === "budgeted" ? "capex_2027_budget_rpc" : "capex_2027_rpc";
+}
+
+export async function dbListProjects(
+  portfolio: PortfolioKind = "investment"
+): Promise<InvestmentProject[]> {
   const { client, secret } = getSupabaseServerClient();
-  const { data, error } = await client.rpc("capex_2027_rpc_list_projects", {
+  const rpc = `${getProjectRpcPrefix(portfolio)}_list_projects`;
+  const { data, error } = await client.rpc(rpc, {
     p_secret: secret,
   });
 
@@ -355,10 +362,12 @@ export async function dbListProjects(): Promise<InvestmentProject[]> {
 
 export async function dbUpsertProject(
   project: InvestmentProject,
-  actor: SessionUser
+  actor: SessionUser,
+  portfolio: PortfolioKind = "investment"
 ): Promise<InvestmentProject> {
   const { client, secret } = getSupabaseServerClient();
-  const { data, error } = await client.rpc("capex_2027_rpc_upsert_project", {
+  const rpc = `${getProjectRpcPrefix(portfolio)}_upsert_project`;
+  const { data, error } = await client.rpc(rpc, {
     p_secret: secret,
     p_payload: project,
     p_actor_user_id: actor.userId,
@@ -371,10 +380,12 @@ export async function dbUpsertProject(
 
 export async function dbDeleteProject(
   code: string,
-  actor: SessionUser
+  actor: SessionUser,
+  portfolio: PortfolioKind = "investment"
 ): Promise<boolean> {
   const { client, secret } = getSupabaseServerClient();
-  const { data, error } = await client.rpc("capex_2027_rpc_delete_project", {
+  const rpc = `${getProjectRpcPrefix(portfolio)}_delete_project`;
+  const { data, error } = await client.rpc(rpc, {
     p_secret: secret,
     p_code: code,
     p_actor_user_id: actor.userId,
@@ -388,19 +399,18 @@ export async function dbDeleteProject(
 export async function dbBulkImportProjects(
   projects: InvestmentProject[],
   mode: "replace" | "merge",
-  actor: SessionUser
+  actor: SessionUser,
+  portfolio: PortfolioKind = "investment"
 ): Promise<InvestmentProject[]> {
   const { client, secret } = getSupabaseServerClient();
-  const { data, error } = await client.rpc(
-    "capex_2027_rpc_bulk_import_projects",
-    {
-      p_secret: secret,
-      p_rows: projects,
-      p_mode: mode,
-      p_actor_user_id: actor.userId,
-      p_actor_name: actor.displayName || actor.username,
-    }
-  );
+  const rpc = `${getProjectRpcPrefix(portfolio)}_bulk_import_projects`;
+  const { data, error } = await client.rpc(rpc, {
+    p_secret: secret,
+    p_rows: projects,
+    p_mode: mode,
+    p_actor_user_id: actor.userId,
+    p_actor_name: actor.displayName || actor.username,
+  });
 
   if (error) throw new Error(`Erro ao importar projetos: ${error.message}`);
   return (Array.isArray(data) ? data : []).map((r) =>
@@ -408,16 +418,17 @@ export async function dbBulkImportProjects(
   );
 }
 
-export async function dbRestoreAllExcluded(actor: SessionUser): Promise<number> {
+export async function dbRestoreAllExcluded(
+  actor: SessionUser,
+  portfolio: PortfolioKind = "investment"
+): Promise<number> {
   const { client, secret } = getSupabaseServerClient();
-  const { data, error } = await client.rpc(
-    "capex_2027_rpc_restore_all_excluded",
-    {
-      p_secret: secret,
-      p_actor_user_id: actor.userId,
-      p_actor_name: actor.displayName || actor.username,
-    }
-  );
+  const rpc = `${getProjectRpcPrefix(portfolio)}_restore_all_excluded`;
+  const { data, error } = await client.rpc(rpc, {
+    p_secret: secret,
+    p_actor_user_id: actor.userId,
+    p_actor_name: actor.displayName || actor.username,
+  });
 
   if (error) throw new Error(`Erro ao reativar itens: ${error.message}`);
   return typeof data === "number" ? data : 0;

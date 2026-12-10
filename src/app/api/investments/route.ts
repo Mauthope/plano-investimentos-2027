@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { PortfolioKind } from "@/types/investment";
 import { getCurrentSession } from "@/lib/auth/session";
 import { investmentProjectSchema } from "@/lib/investments/csv-parser";
 import {
@@ -15,15 +16,21 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+function parsePortfolio(raw: unknown): PortfolioKind {
+  return raw === "budgeted" ? "budgeted" : "investment";
+}
+
+export async function GET(request: NextRequest) {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
+  const portfolio = parsePortfolio(request.nextUrl.searchParams.get("portfolio"));
+
   try {
-    const projects = await dbListProjects();
-    return NextResponse.json({ projects });
+    const projects = await dbListProjects(portfolio);
+    return NextResponse.json({ projects, portfolio });
   } catch (err) {
     safeErrorLog("list_investments", err);
     return NextResponse.json(
@@ -61,12 +68,17 @@ export async function POST(request: NextRequest) {
 
   const payload =
     body && typeof body === "object" && "project" in body
-      ? (body as { project: unknown; isNew?: boolean }).project
+      ? (body as { project: unknown; isNew?: boolean; portfolio?: unknown }).project
       : body;
   const isNew =
     body && typeof body === "object" && "isNew" in body
       ? Boolean((body as { isNew?: boolean }).isNew)
       : false;
+  const portfolio = parsePortfolio(
+    body && typeof body === "object" && "portfolio" in body
+      ? (body as { portfolio?: unknown }).portfolio
+      : request.nextUrl.searchParams.get("portfolio")
+  );
 
   const parsed = investmentProjectSchema.safeParse(payload);
   if (!parsed.success) {
@@ -81,17 +93,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const saved = await dbUpsertProject(parsed.data, session);
+    const saved = await dbUpsertProject(parsed.data, session, portfolio);
 
     await dbWriteAuditLog({
       actorUserId: session.userId,
       actorUsername: session.username,
       actorDisplayName: session.displayName,
       action: isNew ? "project.created" : "project.updated",
-      targetType: "project",
+      targetType: portfolio === "budgeted" ? "budgeted_project" : "project",
       targetId: saved.id,
       ipHash: getClientIpHash(request),
       metadata: {
+        portfolio,
         title: saved.title,
         factory: saved.factory,
         priority: saved.priority,
@@ -102,7 +115,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ project: saved });
+    return NextResponse.json({ project: saved, portfolio });
   } catch (err) {
     safeErrorLog("upsert_investment", err);
     return NextResponse.json(
@@ -132,6 +145,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   const code = request.nextUrl.searchParams.get("code")?.trim();
+  const portfolio = parsePortfolio(request.nextUrl.searchParams.get("portfolio"));
   if (!code) {
     return NextResponse.json(
       { error: "Informe o código do projeto para remover." },
@@ -140,7 +154,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
-    const removed = await dbDeleteProject(code, session);
+    const removed = await dbDeleteProject(code, session, portfolio);
     if (!removed) {
       return NextResponse.json(
         { error: "Projeto não encontrado." },
@@ -153,12 +167,13 @@ export async function DELETE(request: NextRequest) {
       actorUsername: session.username,
       actorDisplayName: session.displayName,
       action: "project.deleted",
-      targetType: "project",
+      targetType: portfolio === "budgeted" ? "budgeted_project" : "project",
       targetId: code.toUpperCase(),
       ipHash: getClientIpHash(request),
+      metadata: { portfolio },
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, portfolio });
   } catch (err) {
     safeErrorLog("delete_investment", err);
     return NextResponse.json(

@@ -199,6 +199,11 @@ export function AuditLogsModal({ isOpen, onClose }: AuditLogsModalProps) {
                           {log.targetId}
                         </span>
                       )}
+                      {meta.portfolio === "budgeted" && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-amber-500/12 text-amber-900 border-amber-400/45">
+                          Orçado
+                        </span>
+                      )}
                     </div>
 
                     {typeof meta.title === "string" && (

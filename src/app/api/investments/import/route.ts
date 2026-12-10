@@ -13,6 +13,7 @@ import {
 } from "@/lib/security/http";
 
 const importSchema = z.object({
+  portfolio: z.enum(["investment", "budgeted"]).default("investment"),
   mode: z.enum(["replace", "merge"]).default("replace"),
   source: z.enum(["csv", "json"]).default("csv"),
   projects: z
@@ -59,7 +60,8 @@ export async function POST(request: NextRequest) {
     const saved = await dbBulkImportProjects(
       parsed.data.projects,
       parsed.data.mode,
-      session
+      session,
+      parsed.data.portfolio
     );
 
     await dbWriteAuditLog({
@@ -68,15 +70,16 @@ export async function POST(request: NextRequest) {
       actorDisplayName: session.displayName,
       action: "projects.imported",
       targetType: "portfolio",
-      targetId: parsed.data.source,
+      targetId: `${parsed.data.portfolio}:${parsed.data.source}`,
       ipHash: getClientIpHash(request),
       metadata: {
+        portfolio: parsed.data.portfolio,
         mode: parsed.data.mode,
         count: saved.length,
       },
     });
 
-    return NextResponse.json({ projects: saved });
+    return NextResponse.json({ projects: saved, portfolio: parsed.data.portfolio });
   } catch (err) {
     safeErrorLog("bulk_import", err);
     return NextResponse.json(

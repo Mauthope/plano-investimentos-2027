@@ -1,8 +1,12 @@
 "use client";
 
 import React from "react";
-import { Check, Layers, ShieldAlert, Sparkles } from "lucide-react";
-import type { InvestmentPriority, PrioritySummary } from "@/types/investment";
+import { Check, Layers, ShieldAlert } from "lucide-react";
+import type {
+  InvestmentPriority,
+  PortfolioKind,
+  PrioritySummary,
+} from "@/types/investment";
 import { PRIORITY_META } from "@/lib/investments/analytics";
 import { formatCompactCurrency, formatPercent } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -10,12 +14,14 @@ import { cn } from "@/lib/utils";
 interface PrioritySelectorBarProps {
   summaries: PrioritySummary[];
   selectedPriorities: InvestmentPriority[];
+  portfolio?: PortfolioKind;
   onChangePriorities: (next: InvestmentPriority[]) => void;
 }
 
 export function PrioritySelectorBar({
   summaries,
   selectedPriorities,
+  portfolio = "investment",
   onChangePriorities,
 }: PrioritySelectorBarProps) {
   const totalCount = summaries.reduce((acc, s) => acc + s.count, 0);
@@ -53,9 +59,23 @@ export function PrioritySelectorBar({
             <ShieldAlert className="w-5 h-5 stroke-[2.3]" />
           </div>
           <div>
-            <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#081940] tracking-tight">
-              Seleção por Prioridade (1 a 5)
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#081940] tracking-tight">
+                Seleção por Prioridade (1 a 3)
+              </h2>
+              <span
+                className={cn(
+                  "inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border",
+                  portfolio === "budgeted"
+                    ? "bg-amber-500/12 text-amber-900 border-amber-400/45"
+                    : "bg-blue-600/10 text-blue-950 border-blue-400/35"
+                )}
+              >
+                {portfolio === "budgeted"
+                  ? "Carteira: Valor Estimado Orçado"
+                  : "Carteira: Valor Estimado Investimento"}
+              </span>
+            </div>
             <p className="text-xs text-[#4B5D82] font-semibold">
               Selecione uma ou mais prioridades para consolidar valores e explorar os projetos em cascata.
             </p>
@@ -97,23 +117,11 @@ export function PrioritySelectorBar({
           >
             <span>Corte até P2</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => applyCumulative(3)}
-            className={cn(
-              "glossy-pill px-3.5 py-2 text-xs gap-1.5 min-h-[44px]",
-              isExactRange(3) ? "glossy-pill-blue" : "glossy-pill-white"
-            )}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Corte até P3</span>
-          </button>
         </div>
       </div>
 
-      {/* Cards Seletores 1..5 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* Cards Seletores 1..3 */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {summaries.map((item) => {
           const meta = PRIORITY_META[item.priority];
           const active =

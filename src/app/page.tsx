@@ -7,6 +7,16 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const user = await requireSession();
-  const initialProjects = await dbListProjects();
-  return <DashboardClient user={user} initialProjects={initialProjects} />;
+  const [initialInvestmentProjects, initialBudgetedProjects] =
+    await Promise.all([
+      dbListProjects("investment"),
+      dbListProjects("budgeted"),
+    ]);
+  return (
+    <DashboardClient
+      user={user}
+      initialInvestmentProjects={initialInvestmentProjects}
+      initialBudgetedProjects={initialBudgetedProjects}
+    />
+  );
 }

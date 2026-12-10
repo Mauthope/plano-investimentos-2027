@@ -12,6 +12,9 @@ interface MetricCardProps {
     sentiment?: "positive" | "negative" | "neutral" | "info";
   };
   accentColor?: "cyan" | "violet" | "emerald" | "amber" | "rose";
+  onClick?: () => void;
+  isActive?: boolean;
+  actionHint?: string;
   className?: string;
   children?: React.ReactNode;
 }
@@ -46,6 +49,9 @@ export function MetricCard({
   icon: Icon,
   badge,
   accentColor = "cyan",
+  onClick,
+  isActive,
+  actionHint,
   className,
   children,
 }: MetricCardProps) {
@@ -69,13 +75,16 @@ export function MetricCard({
           ? "bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.75)]"
           : "bg-slate-400";
 
-  return (
-    <div
-      className={cn(
-        "glass-panel glass-panel-hover p-4 sm:p-5 relative overflow-hidden h-full flex flex-col justify-between min-w-0",
-        className
-      )}
-    >
+  const containerClass = cn(
+    "glass-panel glass-panel-hover p-4 sm:p-5 relative overflow-hidden h-full flex flex-col justify-between min-w-0 text-left w-full transition-all duration-200",
+    onClick && "cursor-pointer",
+    onClick && isActive && "ring-2 ring-[#2563EB] border-[#2563EB]/70 shadow-[0_14px_30px_-10px_rgba(37,99,235,0.35)] bg-white/95 scale-[1.01]",
+    onClick && !isActive && "opacity-90 hover:opacity-100 hover:border-[#2563EB]/50",
+    className
+  );
+
+  const innerContent = (
+    <>
       <div
         aria-hidden="true"
         style={{ background: theme.glow }}
@@ -87,11 +96,23 @@ export function MetricCard({
         className="pointer-events-none absolute -bottom-12 left-8 h-28 w-44 rounded-full opacity-55 blur-[56px]"
       />
 
-      <div className="relative z-10">
+      <div className="relative z-10 w-full">
         <div className="flex items-center justify-between gap-2.5 mb-3">
-          <span className="text-[11px] uppercase tracking-[0.11em] font-extrabold text-[#4B5D82] truncate">
-            {title}
-          </span>
+          <div className="min-w-0 flex flex-col gap-0.5">
+            <span className="text-[11px] uppercase tracking-[0.11em] font-extrabold text-[#4B5D82] truncate">
+              {title}
+            </span>
+            {actionHint && (
+              <span
+                className={cn(
+                  "text-[10px] font-extrabold uppercase tracking-wider",
+                  isActive ? "text-[#2563EB]" : "text-[#64748B]"
+                )}
+              >
+                {actionHint}
+              </span>
+            )}
+          </div>
           <div
             style={{ background: theme.iconGrad }}
             className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 text-white shadow-[0_10px_22px_-6px_rgba(15,43,123,0.45)] ring-2 ring-white/80"
@@ -130,7 +151,22 @@ export function MetricCard({
         )}
       </div>
 
-      {children && <div className="relative z-10 mt-3">{children}</div>}
-    </div>
+      {children && <div className="relative z-10 mt-3 w-full">{children}</div>}
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={Boolean(isActive)}
+        className={containerClass}
+      >
+        {innerContent}
+      </button>
+    );
+  }
+
+  return <div className={containerClass}>{innerContent}</div>;
 }

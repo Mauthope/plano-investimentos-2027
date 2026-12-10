@@ -32,13 +32,16 @@ describe("csv-parser & analytics", () => {
     expect(parseCurrencyCell("")).toBeNull();
   });
 
-  it("ignores empty and total rows when parsing CSV", () => {
+  it("ignores empty and total rows and clamps legacy priorities 4/5 to 3 when parsing CSV", () => {
     const projects = parseInvestmentsCsv(SAMPLE_CSV);
     expect(projects).toHaveLength(3);
     expect(projects[0].estimatedValue).toBe(1250000);
+    expect(projects[0].priority).toBe(1);
     expect(projects[1].areaNormalized).toBe("SETOR B");
+    expect(projects[1].priority).toBe(3);
     expect(projects[2].hasMissingEstimate).toBe(true);
     expect(projects[2].estimatedValue).toBe(0);
+    expect(projects[2].priority).toBe(3);
   });
 
   it("validates backup JSON roundtrip", () => {
@@ -69,8 +72,9 @@ describe("csv-parser & analytics", () => {
     projects[0].excludedFromTotals = true;
 
     const byPriority = summarizeByPriority(projects);
+    expect(byPriority).toHaveLength(3);
     expect(byPriority.find((p) => p.priority === 1)?.estimatedTotal).toBe(0);
-    expect(byPriority.find((p) => p.priority === 5)?.estimatedTotal).toBe(450000);
+    expect(byPriority.find((p) => p.priority === 3)?.estimatedTotal).toBe(450000);
 
     const byFactory = summarizeByDimension(projects, "factory");
     expect(byFactory.find((f) => f.key === "PLANTA ALFA")?.estimatedTotal).toBe(0);
@@ -93,7 +97,7 @@ describe("csv-parser & analytics", () => {
     expect(projects.length).toBeGreaterThan(0);
 
     const byPriority = summarizeByPriority(projects);
-    expect(byPriority).toHaveLength(5);
+    expect(byPriority).toHaveLength(3);
 
     const byFactory = summarizeByDimension(projects, "factory");
     expect(byFactory.length).toBeGreaterThan(0);

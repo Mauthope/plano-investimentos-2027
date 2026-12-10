@@ -20,6 +20,7 @@ import type {
   InvestmentPriority,
   InvestmentProject,
   InvestmentStatus,
+  PortfolioKind,
 } from "@/types/investment";
 import {
   PRIORITY_META,
@@ -30,6 +31,7 @@ import {
   formatCurrency,
   formatPercent,
   MONTHS_ORDER,
+  normalizeAreaLabel,
 } from "@/lib/formatters";
 import { parseCurrencyCell } from "@/lib/investments/csv-parser";
 import type { NewProjectPrefill } from "@/components/dashboard/new-project-modal";
@@ -41,6 +43,10 @@ interface CascadeExplorerProps {
   onChangeGroupMode: (mode: CascadeGroupMode) => void;
   presentationMode: boolean;
   canEdit: boolean;
+  portfolio?: PortfolioKind;
+  existingFactories?: string[];
+  existingAreas?: string[];
+  existingCategories?: string[];
   excludedCount: number;
   onRestoreAllExcluded: () => void;
   onUpdateProject: (updated: InvestmentProject) => void;
@@ -114,6 +120,10 @@ export function CascadeExplorer({
   onChangeGroupMode,
   presentationMode,
   canEdit,
+  portfolio = "investment",
+  existingFactories = [],
+  existingAreas = [],
+  existingCategories = [],
   excludedCount,
   onRestoreAllExcluded,
   onUpdateProject,
@@ -121,6 +131,7 @@ export function CascadeExplorer({
   onOpenNewProject,
 }: CascadeExplorerProps) {
   const effectiveReadOnly = presentationMode || !canEdit;
+  const itemNoun = portfolio === "budgeted" ? "Projeto Orçado" : "Investimento";
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedSubgroups, setExpandedSubgroups] = useState<Set<string>>(
     new Set()
@@ -271,7 +282,7 @@ export function CascadeExplorer({
               className="glossy-pill glossy-pill-blue px-3.5 py-1.5 text-xs gap-1.5 min-h-[38px]"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Novo Investimento</span>
+              <span>Novo {itemNoun}</span>
             </button>
           )}
         </div>
@@ -782,10 +793,150 @@ export function CascadeExplorer({
                                               )}
                                             </div>
 
+                                            {/* Título e Classificação (editáveis inline) */}
+                                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+                                              <label className="block lg:col-span-6">
+                                                <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
+                                                  Título do Projeto ({proj.id})
+                                                </span>
+                                                <input
+                                                  key={`${proj.id}-title-${proj.title}`}
+                                                  type="text"
+                                                  defaultValue={proj.title}
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === "Enter") {
+                                                      e.currentTarget.blur();
+                                                    }
+                                                  }}
+                                                  onBlur={(e) => {
+                                                    const val =
+                                                      e.target.value.trim();
+                                                    if (
+                                                      val &&
+                                                      val !== proj.title
+                                                    ) {
+                                                      onUpdateProject({
+                                                        ...proj,
+                                                        title: val,
+                                                      });
+                                                    } else if (!val) {
+                                                      e.target.value =
+                                                        proj.title;
+                                                    }
+                                                  }}
+                                                  placeholder="Nome / título do investimento"
+                                                  className="glass-input w-full px-3 py-2 rounded-xl text-xs font-bold text-[#081940] min-h-[40px]"
+                                                />
+                                              </label>
+
+                                              <label className="block lg:col-span-2">
+                                                <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
+                                                  Fábrica
+                                                </span>
+                                                <input
+                                                  key={`${proj.id}-factory-${proj.factory}`}
+                                                  type="text"
+                                                  list="cascade-factories-list"
+                                                  defaultValue={proj.factory}
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === "Enter") {
+                                                      e.currentTarget.blur();
+                                                    }
+                                                  }}
+                                                  onBlur={(e) => {
+                                                    const val = e.target.value
+                                                      .trim()
+                                                      .toUpperCase();
+                                                    if (
+                                                      val &&
+                                                      val !== proj.factory
+                                                    ) {
+                                                      onUpdateProject({
+                                                        ...proj,
+                                                        factory: val,
+                                                      });
+                                                    } else if (!val) {
+                                                      e.target.value =
+                                                        proj.factory;
+                                                    }
+                                                  }}
+                                                  className="glass-input w-full px-2.5 py-2 rounded-xl text-xs font-bold text-[#081940] min-h-[40px]"
+                                                />
+                                              </label>
+
+                                              <label className="block lg:col-span-2">
+                                                <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
+                                                  Unidade / Área
+                                                </span>
+                                                <input
+                                                  key={`${proj.id}-area-${proj.areaNormalized}`}
+                                                  type="text"
+                                                  list="cascade-areas-list"
+                                                  defaultValue={
+                                                    proj.areaOriginal ||
+                                                    proj.areaNormalized
+                                                  }
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === "Enter") {
+                                                      e.currentTarget.blur();
+                                                    }
+                                                  }}
+                                                  onBlur={(e) => {
+                                                    const val =
+                                                      e.target.value.trim();
+                                                    const nextNorm =
+                                                      normalizeAreaLabel(val);
+                                                    if (
+                                                      val !==
+                                                        proj.areaOriginal ||
+                                                      nextNorm !==
+                                                        proj.areaNormalized
+                                                    ) {
+                                                      onUpdateProject({
+                                                        ...proj,
+                                                        areaOriginal: val,
+                                                        areaNormalized: nextNorm,
+                                                      });
+                                                    }
+                                                  }}
+                                                  className="glass-input w-full px-2.5 py-2 rounded-xl text-xs font-bold text-[#081940] min-h-[40px]"
+                                                />
+                                              </label>
+
+                                              <label className="block lg:col-span-2">
+                                                <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
+                                                  Categoria
+                                                </span>
+                                                <input
+                                                  key={`${proj.id}-cat-${proj.category}`}
+                                                  type="text"
+                                                  list="cascade-categories-list"
+                                                  defaultValue={proj.category}
+                                                  onKeyDown={(e) => {
+                                                    if (e.key === "Enter") {
+                                                      e.currentTarget.blur();
+                                                    }
+                                                  }}
+                                                  onBlur={(e) => {
+                                                    const val =
+                                                      e.target.value.trim() ||
+                                                      "Outros";
+                                                    if (val !== proj.category) {
+                                                      onUpdateProject({
+                                                        ...proj,
+                                                        category: val,
+                                                      });
+                                                    }
+                                                  }}
+                                                  className="glass-input w-full px-2.5 py-2 rounded-xl text-xs font-bold text-[#081940] min-h-[40px]"
+                                                />
+                                              </label>
+                                            </div>
+
                                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                                               <label className="block">
                                                 <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
-                                                  Prioridade (1–5)
+                                                  Prioridade (1–3)
                                                 </span>
                                                 <select
                                                   value={proj.priority}
@@ -799,7 +950,7 @@ export function CascadeExplorer({
                                                   }
                                                   className="glass-input w-full px-2.5 py-2 rounded-xl text-xs font-bold text-[#081940] min-h-[40px]"
                                                 >
-                                                  {[1, 2, 3, 4, 5].map((p) => (
+                                                  {[1, 2, 3].map((p) => (
                                                     <option key={p} value={p}>
                                                       {
                                                         PRIORITY_META[
@@ -971,27 +1122,55 @@ export function CascadeExplorer({
                                               />
                                             </div>
 
-                                            <label className="block">
-                                              <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
-                                                Observações / Decisão Necessária
-                                              </span>
-                                              <input
-                                                type="text"
-                                                defaultValue={proj.notes}
-                                                onBlur={(e) => {
-                                                  const val =
-                                                    e.target.value.trim();
-                                                  if (val !== proj.notes) {
-                                                    onUpdateProject({
-                                                      ...proj,
-                                                      notes: val,
-                                                    });
-                                                  }
-                                                }}
-                                                placeholder="Registre decisões da diretoria, parcelas para 2028, condicionantes..."
-                                                className="glass-input w-full px-3 py-2 rounded-xl text-xs font-semibold text-[#081940] min-h-[40px]"
-                                              />
-                                            </label>
+                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                                              <label className="block">
+                                                <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
+                                                  Justificativa e Benefício Esperado
+                                                </span>
+                                                <input
+                                                  key={`${proj.id}-just-${proj.justification}`}
+                                                  type="text"
+                                                  defaultValue={proj.justification}
+                                                  onBlur={(e) => {
+                                                    const val =
+                                                      e.target.value.trim();
+                                                    if (
+                                                      val !== proj.justification
+                                                    ) {
+                                                      onUpdateProject({
+                                                        ...proj,
+                                                        justification: val,
+                                                      });
+                                                    }
+                                                  }}
+                                                  placeholder="Motivo do investimento e ganho esperado..."
+                                                  className="glass-input w-full px-3 py-2 rounded-xl text-xs font-semibold text-[#081940] min-h-[40px]"
+                                                />
+                                              </label>
+
+                                              <label className="block">
+                                                <span className="block text-[10px] uppercase tracking-wider font-extrabold text-[#4B5D82] mb-1">
+                                                  Observações / Decisão Necessária
+                                                </span>
+                                                <input
+                                                  key={`${proj.id}-notes-${proj.notes}`}
+                                                  type="text"
+                                                  defaultValue={proj.notes}
+                                                  onBlur={(e) => {
+                                                    const val =
+                                                      e.target.value.trim();
+                                                    if (val !== proj.notes) {
+                                                      onUpdateProject({
+                                                        ...proj,
+                                                        notes: val,
+                                                      });
+                                                    }
+                                                  }}
+                                                  placeholder="Registre decisões da diretoria, parcelas para 2028, condicionantes..."
+                                                  className="glass-input w-full px-3 py-2 rounded-xl text-xs font-semibold text-[#081940] min-h-[40px]"
+                                                />
+                                              </label>
+                                            </div>
                                           </div>
                                         )}
                                       </div>
@@ -1031,7 +1210,9 @@ export function CascadeExplorer({
                                     className="glossy-pill glossy-pill-blue px-3 py-1.5 text-xs gap-1 min-h-[36px]"
                                   >
                                     <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                                    <span>Novo Investimento em {sub.label}</span>
+                                    <span>
+                                      Novo {itemNoun} em {sub.label}
+                                    </span>
                                   </button>
                                 </div>
                               )}
@@ -1047,6 +1228,21 @@ export function CascadeExplorer({
           })}
         </div>
       )}
+      <datalist id="cascade-factories-list">
+        {existingFactories.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+      <datalist id="cascade-areas-list">
+        {existingAreas.map((a) => (
+          <option key={a} value={a} />
+        ))}
+      </datalist>
+      <datalist id="cascade-categories-list">
+        {existingCategories.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
     </section>
   );
 }

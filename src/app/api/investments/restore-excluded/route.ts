@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { PortfolioKind } from "@/types/investment";
 import { getCurrentSession } from "@/lib/auth/session";
 import {
   dbRestoreAllExcluded,
@@ -29,8 +30,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let portfolio: PortfolioKind =
+    request.nextUrl.searchParams.get("portfolio") === "budgeted"
+      ? "budgeted"
+      : "investment";
   try {
-    const restoredCount = await dbRestoreAllExcluded(session);
+    const body = (await request.json()) as { portfolio?: unknown };
+    if (body?.portfolio === "budgeted") portfolio = "budgeted";
+  } catch {
+    // Corpo vazio é permitido
+  }
+
+  try {
+    const restoredCount = await dbRestoreAllExcluded(session, portfolio);
 
     await dbWriteAuditLog({
       actorUserId: session.userId,
@@ -38,12 +50,12 @@ export async function POST(request: NextRequest) {
       actorDisplayName: session.displayName,
       action: "projects.restore_excluded",
       targetType: "portfolio",
-      targetId: "all",
+      targetId: portfolio,
       ipHash: getClientIpHash(request),
-      metadata: { restoredCount },
+      metadata: { portfolio, restoredCount },
     });
 
-    return NextResponse.json({ restoredCount });
+    return NextResponse.json({ restoredCount, portfolio });
   } catch (err) {
     safeErrorLog("restore_excluded", err);
     return NextResponse.json(
