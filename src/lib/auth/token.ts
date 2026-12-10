@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
-import type { SessionUser } from "@/types/auth";
+import type { SessionUser, UserRole } from "@/types/auth";
 
 export const SESSION_COOKIE_NAME = "capex2027_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 horas
@@ -9,11 +9,13 @@ const UUID_PATTERN =
 
 export interface VerifiedSessionToken extends SessionUser {
   jti: string;
+  sv: number;
   exp: number;
 }
 
 interface SessionPayload extends SessionUser {
   jti: string;
+  sv: number;
   exp: number;
 }
 
@@ -32,7 +34,7 @@ function signSegment(segment: string, secret: string): string {
 export function createSessionToken(
   user: SessionUser,
   secret: string,
-  options?: { jti?: string; nowMs?: number }
+  options?: { jti?: string; sessionVersion?: number; nowMs?: number }
 ): string {
   const nowMs = options?.nowMs ?? Date.now();
   const payload: SessionPayload = {
@@ -41,6 +43,7 @@ export function createSessionToken(
     displayName: user.displayName,
     role: user.role,
     jti: options?.jti ?? randomUUID(),
+    sv: options?.sessionVersion ?? 1,
     exp: Math.floor(nowMs / 1000) + SESSION_TTL_SECONDS,
   };
   const encoded = toBase64Url(JSON.stringify(payload));
@@ -72,10 +75,15 @@ export function verifySessionToken(
     if (
       !parsed.jti ||
       !UUID_PATTERN.test(parsed.jti) ||
+      typeof parsed.sv !== "number" ||
+      !Number.isInteger(parsed.sv) ||
+      parsed.sv < 1 ||
       !parsed.userId ||
       !parsed.username ||
       !parsed.displayName ||
-      parsed.role !== "diretoria" ||
+      (parsed.role !== "director" &&
+        parsed.role !== "editor" &&
+        parsed.role !== "viewer") ||
       typeof parsed.exp !== "number"
     ) {
       return null;
@@ -87,10 +95,11 @@ export function verifySessionToken(
 
     return {
       jti: parsed.jti,
+      sv: parsed.sv,
       userId: parsed.userId,
       username: parsed.username,
       displayName: parsed.displayName,
-      role: parsed.role,
+      role: parsed.role as UserRole,
       exp: parsed.exp,
     };
   } catch {

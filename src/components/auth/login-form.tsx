@@ -37,7 +37,7 @@ export function LoginForm() {
       router.push(json.redirectTo || "/");
       router.refresh();
     } catch {
-      setError("Não foi possível validar o login no momento.");
+      setError("Não foi possível validar o login no servidor.");
     } finally {
       setLoading(false);
     }
@@ -75,7 +75,7 @@ export function LoginForm() {
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="diretoria"
+              placeholder="Digite seu usuário"
               className="glass-input w-full text-base md:text-sm pl-10 pr-3.5 py-2.5 rounded-xl text-[#081940] font-semibold min-h-[44px]"
             />
           </div>
@@ -127,9 +127,9 @@ export function LoginForm() {
       <div className="mt-6 pt-4 border-t border-slate-200/75 flex items-start gap-2 text-[11px] text-[#4B5D82] font-semibold leading-relaxed">
         <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
         <span>
-          Os dados da planilha permanecem armazenados{" "}
-          <strong className="text-[#081940]">exclusivamente no seu navegador</strong>,
-          sem banco de dados em nuvem. Utilize o Backup JSON para transferir entre PCs.
+          Plataforma online com autenticação criptografada, histórico de
+          alterações e persistência segura em{" "}
+          <strong className="text-[#081940]">PostgreSQL (Supabase)</strong>.
         </span>
       </div>
     </div>

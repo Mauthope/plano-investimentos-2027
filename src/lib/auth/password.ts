@@ -3,6 +3,8 @@ import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
 const KEY_LENGTH = 64;
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 } as const;
 
+export const DUMMY_PASSWORD_HASH = `9f3a6c1d8b4e2075a1c9d3e5f7024861:${"a".repeat(128)}`;
+
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
   const derived = scryptSync(password, salt, KEY_LENGTH, SCRYPT_OPTIONS).toString("hex");
@@ -32,18 +34,4 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   if (actualBuffer.length !== expectedBuffer.length) return false;
 
   return timingSafeEqual(actualBuffer, expectedBuffer);
-}
-
-/**
- * Comparação em tempo constante para strings UTF-8 (ex: usuário/senha de env).
- */
-export function safeCompareStrings(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.length !== bufB.length) {
-    // Executa comparação dummy para manter tempo similar
-    timingSafeEqual(bufA, bufA);
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
 }

@@ -33,6 +33,7 @@ export interface InvestmentProject {
   notes: string;
   hasMissingEstimate?: boolean;
   excludedFromTotals?: boolean;
+  updatedByName?: string | null;
   updatedAt?: string;
 }
 

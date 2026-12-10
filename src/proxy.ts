@@ -6,6 +6,7 @@ const UUID_PATTERN =
 
 interface ProxyTokenPayload {
   jti?: string;
+  sv?: number;
   userId?: string;
   role?: string;
   exp?: number;
@@ -64,8 +65,13 @@ async function verifySessionInProxy(
     if (
       !payload?.jti ||
       !UUID_PATTERN.test(payload.jti) ||
+      typeof payload.sv !== "number" ||
+      !Number.isInteger(payload.sv) ||
+      payload.sv < 1 ||
       !payload.userId ||
-      payload.role !== "diretoria" ||
+      (payload.role !== "director" &&
+        payload.role !== "editor" &&
+        payload.role !== "viewer") ||
       typeof payload.exp !== "number"
     ) {
       return null;

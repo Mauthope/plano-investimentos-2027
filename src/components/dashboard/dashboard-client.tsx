@@ -37,13 +37,10 @@ import {
   parseInvestmentsCsv,
 } from "@/lib/investments/csv-parser";
 import {
-  clearLocalProjects,
-  downloadBackupJson,
-  loadLocalProjects,
-  LocalStorageMeta,
-  saveLocalProjects,
-} from "@/lib/investments/storage";
-import { formatCompactCurrency, formatCurrency, formatPercent } from "@/lib/formatters";
+  formatCompactCurrency,
+  formatCurrency,
+  formatPercent,
+} from "@/lib/formatters";
 import { AppHeader } from "@/components/navigation/app-header";
 import { AppFooter } from "@/components/ui/footer";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -55,76 +52,43 @@ import {
   NewProjectModal,
   type NewProjectPrefill,
 } from "@/components/dashboard/new-project-modal";
+import { PasswordModal } from "@/components/ui/password-modal";
+import { UsersModal } from "@/components/admin/users-modal";
+import { AuditLogsModal } from "@/components/admin/audit-logs-modal";
 
 interface DashboardClientProps {
   user: SessionUser;
+  initialProjects: InvestmentProject[];
 }
 
-export function DashboardClient({ user }: DashboardClientProps) {
+export function DashboardClient({
+  user,
+  initialProjects,
+}: DashboardClientProps) {
   const router = useRouter();
-  const [projects, setProjects] = useState<InvestmentProject[]>([]);
-  const [storageMeta, setStorageMeta] = useState<LocalStorageMeta | null>(null);
-  const [hydrating, setHydrating] = useState(true);
+  const [projects, setProjects] = useState<InvestmentProject[]>(initialProjects);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
+    new Date().toISOString()
+  );
   const [filters, setFilters] = useState<InvestmentFilters>(DEFAULT_FILTERS);
   const [groupMode, setGroupMode] =
     useState<CascadeGroupMode>("priority_factory");
-  // Abre em Modo Edição por padrão (toggle alterna para Modo Apresentação)
   const [presentationMode, setPresentationMode] = useState(false);
   const enteredFullscreenRef = useRef(false);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [newModalPrefill, setNewModalPrefill] =
     useState<NewProjectPrefill | null>(null);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [usersModalOpen, setUsersModalOpen] = useState(false);
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
   const emptyUploadRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function hydrate() {
-      const local = await loadLocalProjects();
-      if (cancelled) return;
-
-      if (local.projects && local.projects.length > 0) {
-        setProjects(local.projects);
-        setStorageMeta(local.meta);
-        setHydrating(false);
-        return;
-      }
-
-      // Se ainda não há dados no navegador deste PC, tenta carregar seed local (apenas em localhost)
-      try {
-        const res = await fetch("/api/local-seed", { cache: "no-store" });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            available?: boolean;
-            projects?: InvestmentProject[];
-          };
-          if (
-            !cancelled &&
-            data.available &&
-            Array.isArray(data.projects) &&
-            data.projects.length > 0
-          ) {
-            const meta = saveLocalProjects(data.projects, "local-seed");
-            setProjects(data.projects);
-            setStorageMeta(meta);
-          }
-        }
-      } catch {
-        // Em deploy Vercel sem seed local, o usuário carrega via Backup JSON ou CSV
-      } finally {
-        if (!cancelled) setHydrating(false);
-      }
-    }
-
-    void hydrate();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const canEdit = user.role !== "viewer";
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -177,42 +141,80 @@ export function DashboardClient({ user }: DashboardClientProps) {
     setFeedback({ type, text });
     window.setTimeout(() => {
       setFeedback((curr) => (curr?.text === text ? null : curr));
-    }, 5000);
+    }, 5500);
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const res = await fetch("/api/backup", { cache: "no-store" });
+      if (!res.ok) {
+        showToast("error", "Não foi possível gerar o Backup JSON.");
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get("content-disposition") || "";
+      const match = cd.match(/filename="([^"]+)"/);
+      const fileName =
+        match?.[1] ||
+        `backup-investimentos-2027-${new Date().toISOString().slice(0, 10)}.json`;
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("success", "Backup JSON baixado do banco Supabase.");
+    } catch {
+      showToast("error", "Falha ao baixar o Backup JSON.");
+    }
   };
 
   const handleImportFile = async (file: File) => {
+    if (!canEdit) return;
+    setSyncing(true);
     try {
       const text = decodeSpreadsheetBuffer(await file.arrayBuffer());
-      let imported: InvestmentProject[];
-      if (file.name.toLowerCase().endsWith(".csv")) {
-        imported = parseInvestmentsCsv(text);
-        if (imported.length === 0) {
-          throw new Error("Nenhum projeto válido encontrado no arquivo CSV.");
-        }
-        const meta = saveLocalProjects(imported, "csv-import");
-        setProjects(imported);
-        setStorageMeta(meta);
-        setFilters(DEFAULT_FILTERS);
-        if (text.includes("\uFFFD")) {
-          showToast(
-            "error",
-            `CSV carregado (${imported.length} projetos), porém o arquivo já continha caracteres '' corrompidos. Use o Backup JSON ou exporte novamente do Excel.`
-          );
-        } else {
-          showToast(
-            "success",
-            `Planilha CSV carregada localmente (${imported.length} projetos).`
-          );
-        }
+      const isCsv = file.name.toLowerCase().endsWith(".csv");
+      const imported = isCsv
+        ? parseInvestmentsCsv(text)
+        : parseBackupJson(text);
+
+      if (imported.length === 0) {
+        throw new Error("Nenhum projeto válido encontrado no arquivo.");
+      }
+
+      const res = await fetch("/api/investments/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "replace",
+          source: isCsv ? "csv" : "json",
+          projects: imported,
+        }),
+      });
+      const json = (await res.json()) as {
+        projects?: InvestmentProject[];
+        error?: string;
+      };
+      if (!res.ok || !json.projects) {
+        throw new Error(json.error || "Falha ao importar no Supabase.");
+      }
+
+      setProjects(json.projects);
+      setLastSyncedAt(new Date().toISOString());
+      setFilters(DEFAULT_FILTERS);
+      if (isCsv && text.includes("\uFFFD")) {
+        showToast(
+          "error",
+          `CSV enviado (${json.projects.length} projetos), porém o arquivo já continha caracteres '' corrompidos.`
+        );
       } else {
-        imported = parseBackupJson(text);
-        const meta = saveLocalProjects(imported, "backup-json");
-        setProjects(imported);
-        setStorageMeta(meta);
-        setFilters(DEFAULT_FILTERS);
         showToast(
           "success",
-          `Backup JSON restaurado localmente (${imported.length} projetos).`
+          `${isCsv ? "Planilha CSV" : "Backup JSON"} sincronizado no Supabase (${json.projects.length} projetos).`
         );
       }
     } catch (err) {
@@ -220,45 +222,156 @@ export function DashboardClient({ user }: DashboardClientProps) {
         "error",
         err instanceof Error
           ? err.message
-          : "Não foi possível ler o arquivo selecionado."
+          : "Não foi possível importar o arquivo selecionado."
       );
+    } finally {
+      setSyncing(false);
     }
   };
 
-  const handleUpdateProject = (updated: InvestmentProject) => {
-    setProjects((prev) => {
-      const next = prev.map((p) =>
+  const handleUpdateProject = async (updated: InvestmentProject) => {
+    if (!canEdit) return;
+    const snapshot = projects;
+    setProjects((prev) =>
+      prev.map((p) =>
         p.id === updated.id
-          ? { ...updated, updatedAt: new Date().toISOString() }
+          ? {
+              ...updated,
+              updatedByName: user.displayName,
+              updatedAt: new Date().toISOString(),
+            }
           : p
+      )
+    );
+    setSyncing(true);
+
+    try {
+      const res = await fetch("/api/investments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: updated, isNew: false }),
+      });
+      const json = (await res.json()) as {
+        project?: InvestmentProject;
+        error?: string;
+      };
+      if (!res.ok || !json.project) {
+        throw new Error(json.error || "Erro ao salvar no banco.");
+      }
+      setProjects((prev) =>
+        prev.map((p) => (p.id === json.project!.id ? json.project! : p))
       );
-      const meta = saveLocalProjects(next, "manual-edit");
-      setStorageMeta(meta);
-      return next;
-    });
+      setLastSyncedAt(new Date().toISOString());
+    } catch (err) {
+      setProjects(snapshot);
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Erro ao salvar no Supabase."
+      );
+    } finally {
+      setSyncing(false);
+    }
   };
 
-  const handleDeleteProject = (id: string) => {
-    setProjects((prev) => {
-      const next = prev.filter((p) => p.id !== id);
-      const meta = saveLocalProjects(next, "manual-edit");
-      setStorageMeta(meta);
-      return next;
-    });
-    showToast("success", `Projeto ${id} removido do armazenamento local.`);
+  const handleDeleteProject = async (id: string) => {
+    if (!canEdit) return;
+    const snapshot = projects;
+    setProjects((prev) => prev.filter((p) => p.id !== id));
+    setSyncing(true);
+
+    try {
+      const res = await fetch(
+        `/api/investments?code=${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || "Erro ao remover projeto.");
+      }
+      setLastSyncedAt(new Date().toISOString());
+      showToast("success", `Investimento ${id} removido do Supabase.`);
+    } catch (err) {
+      setProjects(snapshot);
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Erro ao remover do Supabase."
+      );
+    } finally {
+      setSyncing(false);
+    }
   };
 
-  const handleCreateProject = (project: InvestmentProject) => {
-    setProjects((prev) => {
-      const exists = prev.some((p) => p.id === project.id);
-      const next = exists
+  const handleCreateProject = async (project: InvestmentProject) => {
+    if (!canEdit) return;
+    const snapshot = projects;
+    const exists = projects.some((p) => p.id === project.id);
+    setProjects((prev) =>
+      exists
         ? prev.map((p) => (p.id === project.id ? project : p))
-        : [project, ...prev];
-      const meta = saveLocalProjects(next, "manual-edit");
-      setStorageMeta(meta);
-      return next;
-    });
-    showToast("success", `Projeto ${project.id} salvo localmente neste PC.`);
+        : [project, ...prev]
+    );
+    setSyncing(true);
+
+    try {
+      const res = await fetch("/api/investments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project, isNew: !exists }),
+      });
+      const json = (await res.json()) as {
+        project?: InvestmentProject;
+        error?: string;
+      };
+      if (!res.ok || !json.project) {
+        throw new Error(json.error || "Erro ao criar investimento.");
+      }
+      setProjects((prev) =>
+        prev.map((p) => (p.id === json.project!.id ? json.project! : p))
+      );
+      setLastSyncedAt(new Date().toISOString());
+      showToast("success", `Investimento ${json.project.id} salvo no Supabase.`);
+    } catch (err) {
+      setProjects(snapshot);
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Erro ao criar no Supabase."
+      );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleRestoreAllExcluded = async () => {
+    if (!canEdit) return;
+    const snapshot = projects;
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.excludedFromTotals ? { ...p, excludedFromTotals: false } : p
+      )
+    );
+    setSyncing(true);
+
+    try {
+      const res = await fetch("/api/investments/restore-excluded", {
+        method: "POST",
+      });
+      if (!res.ok) {
+        throw new Error("Erro ao reativar itens no Supabase.");
+      }
+      setLastSyncedAt(new Date().toISOString());
+      showToast(
+        "success",
+        "Todos os itens voltaram a ser contabilizados nos totais."
+      );
+    } catch (err) {
+      setProjects(snapshot);
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Erro ao reativar itens."
+      );
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -272,7 +385,6 @@ export function DashboardClient({ user }: DashboardClientProps) {
     [projects, filters]
   );
 
-  // Resumo geral de prioridades (mantém base ou aplica demais filtros exceto prioridade, para seleção intuitiva)
   const priorityBaseProjects = useMemo(
     () => filterInvestments(projects, { ...filters, priorities: [] }),
     [projects, filters]
@@ -322,7 +434,6 @@ export function DashboardClient({ user }: DashboardClientProps) {
     return { ...baseOpts, areas: areaOpts.areas };
   }, [projects, filters.factory]);
 
-  // Métricas Executivas (desconsidera itens marcados com checkbox fora dos totais)
   const totalAllPortfolio = useMemo(
     () => projects.reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
     [projects]
@@ -373,39 +484,6 @@ export function DashboardClient({ user }: DashboardClientProps) {
   const avgTicket =
     activeFilteredCount > 0 ? totalFilteredEstimated / activeFilteredCount : 0;
 
-  const hasCorruptedEncoding = useMemo(
-    () =>
-      projects.some((p) =>
-        `${p.title} ${p.justification} ${p.notes} ${p.areaNormalized} ${p.category} ${p.owner}`.includes(
-          "\uFFFD"
-        )
-      ),
-    [projects]
-  );
-
-  const handleClearLocalCache = () => {
-    clearLocalProjects();
-    setProjects([]);
-    setStorageMeta(null);
-    setFilters(DEFAULT_FILTERS);
-    showToast(
-      "success",
-      "Cache local limpo. Carregue o arquivo investimentos-2027-inicial.json ou seu CSV atualizado."
-    );
-  };
-
-  const handleRestoreAllExcluded = () => {
-    setProjects((prev) => {
-      const next = prev.map((p) =>
-        p.excludedFromTotals ? { ...p, excludedFromTotals: false } : p
-      );
-      const meta = saveLocalProjects(next, "manual-edit");
-      setStorageMeta(meta);
-      return next;
-    });
-    showToast("success", "Todos os itens voltaram a ser contabilizados nos totais.");
-  };
-
   const togglePriorityFilter = (prio: InvestmentPriority) => {
     setFilters((prev) => {
       const exists = prev.priorities.includes(prio);
@@ -431,18 +509,25 @@ export function DashboardClient({ user }: DashboardClientProps) {
     <div className="min-h-screen flex flex-col justify-between">
       <div>
         <AppHeader
-          username={user.username}
+          user={user}
           projectCount={projects.length}
-          storageMeta={storageMeta}
+          syncing={syncing}
+          lastSyncedAt={lastSyncedAt}
           presentationMode={presentationMode}
           onTogglePresentationMode={() => {
             void handleTogglePresentationMode();
           }}
           onExportBackup={() => {
-            downloadBackupJson(projects);
-            showToast("success", "Arquivo Backup JSON gerado e baixado no seu PC.");
+            void handleExportBackup();
           }}
           onImportFile={(file) => void handleImportFile(file)}
+          onOpenPasswordModal={() => setPasswordModalOpen(true)}
+          onOpenUsersModal={
+            user.role === "director" ? () => setUsersModalOpen(true) : undefined
+          }
+          onOpenAuditModal={
+            user.role === "director" ? () => setAuditModalOpen(true) : undefined
+          }
           onLogout={handleLogout}
         />
 
@@ -481,80 +566,36 @@ export function DashboardClient({ user }: DashboardClientProps) {
             }}
           />
 
-          {hasCorruptedEncoding && (
-            <div
-              role="alert"
-              className="glass-panel px-4 py-3.5 border-amber-400/75 bg-amber-50/95 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-start gap-2.5 text-xs font-semibold text-amber-950">
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <span>
-                  Os dados salvos anteriormente no navegador ainda possuem caracteres
-                  corrompidos (&#65533;). Clique em <strong>Reimportar Arquivo</strong>{" "}
-                  com o arquivo <code>investimentos-2027-inicial.json</code> (ou CSV
-                  original do Excel) ou limpe o cache local.
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => emptyUploadRef.current?.click()}
-                  className="glossy-pill glossy-pill-amber px-3.5 py-2 text-xs gap-1.5 min-h-[38px]"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Reimportar Arquivo</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearLocalCache}
-                  className="glossy-pill glossy-pill-white px-3.5 py-2 text-xs min-h-[38px]"
-                >
-                  Limpar Cache Local
-                </button>
-              </div>
-            </div>
-          )}
-
-          {hydrating ? (
-            <div className="glass-panel p-10 text-center space-y-2">
-              <p className="font-heading font-extrabold text-base text-[#081940]">
-                Carregando base local de investimentos...
-              </p>
-              <p className="text-xs font-semibold text-[#4B5D82]">
-                Verificando dados salvos no navegador deste computador.
-              </p>
-            </div>
-          ) : projects.length === 0 ? (
-            /* Tela inicial quando acessado pela 1ª vez em um PC novo / Vercel sem base carregada */
+          {projects.length === 0 ? (
             <section className="glass-panel p-6 sm:p-10 max-w-2xl mx-auto text-center space-y-5">
               <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#0F2B7B] via-[#2563EB] to-[#00D2FF] flex items-center justify-center text-white shadow-lg ring-2 ring-white/80">
                 <FileSpreadsheet className="w-8 h-8" />
               </div>
               <div className="space-y-2">
                 <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-[#081940]">
-                  Nenhuma base carregada neste computador
+                  Nenhum investimento cadastrado no banco
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#4B5D82] leading-relaxed">
-                  Por segurança, esta aplicação não armazena a planilha sigilosa em
-                  servidores ou bancos externos. Carregue seu arquivo{" "}
-                  <strong className="text-[#081940]">Backup JSON</strong> ou a{" "}
-                  <strong className="text-[#081940]">Planilha CSV</strong> para
-                  salvar tudo localmente neste navegador.
+                  Importe a planilha <strong className="text-[#081940]">CSV</strong>{" "}
+                  ou um <strong className="text-[#081940]">Backup JSON</strong>{" "}
+                  para popular o banco online do Supabase.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => emptyUploadRef.current?.click()}
-                  className="glossy-pill glossy-pill-blue px-6 py-3 text-sm gap-2 min-h-[48px]"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>Carregar Backup JSON ou Planilha CSV</span>
-                </button>
-              </div>
+              {canEdit && (
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => emptyUploadRef.current?.click()}
+                    className="glossy-pill glossy-pill-blue px-6 py-3 text-sm gap-2 min-h-[48px]"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Importar Planilha CSV ou Backup JSON</span>
+                  </button>
+                </div>
+              )}
               <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#52658B]">
                 <ShieldCheck className="w-4 h-4 text-teal-700" />
-                <span>Os dados permanecem exclusivamente neste PC após o carregamento.</span>
+                <span>Sincronização segura via PostgreSQL (Supabase).</span>
               </div>
             </section>
           ) : (
@@ -647,17 +688,25 @@ export function DashboardClient({ user }: DashboardClientProps) {
                 />
               </section>
 
-              {/* 3. Visualização Progressiva em Cascata (logo após os quadros de KPI) */}
+              {/* 3. Visualização Progressiva em Cascata */}
               <CascadeExplorer
                 groups={cascadeGroups}
                 groupMode={groupMode}
                 onChangeGroupMode={setGroupMode}
                 presentationMode={presentationMode}
+                canEdit={canEdit}
                 excludedCount={excludedFilteredCount}
-                onRestoreAllExcluded={handleRestoreAllExcluded}
-                onUpdateProject={handleUpdateProject}
-                onDeleteProject={handleDeleteProject}
+                onRestoreAllExcluded={() => {
+                  void handleRestoreAllExcluded();
+                }}
+                onUpdateProject={(updated) => {
+                  void handleUpdateProject(updated);
+                }}
+                onDeleteProject={(id) => {
+                  void handleDeleteProject(id);
+                }}
                 onOpenNewProject={(prefill) => {
+                  if (!canEdit) return;
                   if (prefill) {
                     setNewModalPrefill(prefill);
                   } else {
@@ -718,7 +767,7 @@ export function DashboardClient({ user }: DashboardClientProps) {
 
       <AppFooter />
 
-      {newModalOpen && (
+      {newModalOpen && canEdit && (
         <NewProjectModal
           existingFactories={filterOptions.factories}
           existingAreas={filterOptions.areas}
@@ -729,8 +778,29 @@ export function DashboardClient({ user }: DashboardClientProps) {
             setNewModalOpen(false);
             setNewModalPrefill(null);
           }}
-          onCreate={handleCreateProject}
+          onCreate={(proj) => {
+            void handleCreateProject(proj);
+          }}
         />
+      )}
+
+      <PasswordModal
+        isOpen={passwordModalOpen}
+        onClose={() => setPasswordModalOpen(false)}
+      />
+
+      {user.role === "director" && (
+        <>
+          <UsersModal
+            isOpen={usersModalOpen}
+            currentUserId={user.userId}
+            onClose={() => setUsersModalOpen(false)}
+          />
+          <AuditLogsModal
+            isOpen={auditModalOpen}
+            onClose={() => setAuditModalOpen(false)}
+          />
+        </>
       )}
     </div>
   );

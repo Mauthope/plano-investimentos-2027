@@ -2,8 +2,13 @@ import "server-only";
 import { z } from "zod";
 
 const envSchema = z.object({
-  AUTH_USERNAME: z.string().min(1, "AUTH_USERNAME obrigatória"),
-  AUTH_PASSWORD: z.string().min(1, "AUTH_PASSWORD obrigatória"),
+  SUPABASE_URL: z.string().url("SUPABASE_URL inválida"),
+  SUPABASE_PUBLISHABLE_KEY: z
+    .string()
+    .min(10, "SUPABASE_PUBLISHABLE_KEY ausente"),
+  APP_DB_SECRET: z
+    .string()
+    .min(32, "APP_DB_SECRET deve ter ao menos 32 caracteres"),
   SESSION_SECRET: z
     .string()
     .min(32, "SESSION_SECRET deve ter ao menos 32 caracteres"),
@@ -17,8 +22,11 @@ export function getServerEnv(): ServerEnv {
   if (cachedEnv) return cachedEnv;
 
   const parsed = envSchema.safeParse({
-    AUTH_USERNAME: process.env.AUTH_USERNAME?.trim() || "diretoria",
-    AUTH_PASSWORD: process.env.AUTH_PASSWORD?.trim(),
+    SUPABASE_URL: process.env.SUPABASE_URL?.trim(),
+    SUPABASE_PUBLISHABLE_KEY:
+      process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
+      process.env.SUPABASE_ANON_KEY?.trim(),
+    APP_DB_SECRET: process.env.APP_DB_SECRET?.trim(),
     SESSION_SECRET: process.env.SESSION_SECRET?.trim(),
   });
 

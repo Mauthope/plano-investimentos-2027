@@ -12,7 +12,7 @@ export function AppFooter() {
         </div>
         <div className="inline-flex items-center gap-1.5 text-[#4B5D82] font-semibold">
           <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-          <span>Dados armazenados localmente no seu navegador (sem banco externo)</span>
+          <span>Dados sincronizados online com Supabase (acesso protegido)</span>
         </div>
       </div>
     </footer>

@@ -3,47 +3,68 @@
 import React, { useRef, useState } from "react";
 import {
   Activity,
+  Cloud,
   Download,
   FileSpreadsheet,
-  HardDrive,
+  History,
+  KeyRound,
+  Loader2,
   LogOut,
   Maximize2,
   Menu,
   Minimize2,
   ShieldCheck,
   Upload,
+  Users,
   X,
 } from "lucide-react";
+import type { SessionUser } from "@/types/auth";
 import { cn } from "@/lib/utils";
-import type { LocalStorageMeta } from "@/lib/investments/storage";
 
 interface AppHeaderProps {
-  username: string;
+  user: SessionUser;
   projectCount: number;
-  storageMeta: LocalStorageMeta | null;
+  syncing: boolean;
+  lastSyncedAt: string | null;
   presentationMode: boolean;
   onTogglePresentationMode: () => void;
   onExportBackup: () => void;
   onImportFile: (file: File) => void;
+  onOpenPasswordModal: () => void;
+  onOpenUsersModal?: () => void;
+  onOpenAuditModal?: () => void;
   onLogout: () => Promise<void>;
 }
 
+const ROLE_BADGE: Record<SessionUser["role"], string> = {
+  director: "Diretoria",
+  editor: "Editor",
+  viewer: "Leitura",
+};
+
 export function AppHeader({
-  username,
+  user,
   projectCount,
-  storageMeta,
+  syncing,
+  lastSyncedAt,
   presentationMode,
   onTogglePresentationMode,
   onExportBackup,
   onImportFile,
+  onOpenPasswordModal,
+  onOpenUsersModal,
+  onOpenAuditModal,
   onLogout,
 }: AppHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const savedTime = storageMeta?.savedAt
-    ? new Date(storageMeta.savedAt).toLocaleTimeString("pt-BR", {
+  const isDirector = user.role === "director";
+  const canEdit = user.role !== "viewer";
+
+  const savedTime = lastSyncedAt
+    ? new Date(lastSyncedAt).toLocaleTimeString("pt-BR", {
         hour: "2-digit",
         minute: "2-digit",
       })
@@ -93,74 +114,115 @@ export function AppHeader({
                 Investimentos <span className="text-[#2563EB]">2027</span>
               </h1>
               <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 bg-teal-500/12 text-teal-900 border-teal-400/45 backdrop-blur-md">
-                <HardDrive className="w-3 h-3" />
-                Dados Locais ({projectCount})
+                {syncing ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Cloud className="w-3 h-3" />
+                )}
+                {syncing ? "Salvando..." : `Supabase (${projectCount})`}
               </span>
             </div>
             <p className="text-[11px] font-semibold text-[#52658B] hidden md:flex items-center gap-1.5 truncate">
               <ShieldCheck className="w-3 h-3 text-teal-700 shrink-0" />
               <span>
-                Sessão: <strong className="text-[#081940]">{username}</strong>
-                {savedTime ? ` • Salvo localmente às ${savedTime}` : " • Sem banco externo"}
+                <strong className="text-[#081940]">{user.displayName}</strong> (
+                {ROLE_BADGE[user.role]})
+                {savedTime ? ` • Sincronizado às ${savedTime}` : " • Online"}
               </span>
             </p>
           </div>
         </div>
 
         {/* Navegação Desktop */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
+        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onTogglePresentationMode}
             className={cn(
-              "glossy-pill px-4 py-2 text-xs gap-1.5 min-h-[44px]",
+              "glossy-pill px-3.5 py-2 text-xs gap-1.5 min-h-[42px]",
               presentationMode ? "glossy-pill-amber" : "glossy-pill-navy"
             )}
             title={
               presentationMode
-                ? "Sair da tela cheia e voltar ao Modo Edição"
-                : "Ativar Modo Apresentação em tela cheia para reunião de diretoria"
+                ? "Sair da tela cheia"
+                : "Ativar Modo Apresentação em tela cheia"
             }
           >
             {presentationMode ? (
               <>
                 <Minimize2 className="w-4 h-4 shrink-0" />
-                <span>Sair da Apresentação</span>
+                <span>Sair Tela Cheia</span>
               </>
             ) : (
               <>
                 <Maximize2 className="w-4 h-4 shrink-0" />
-                <span>Apresentar (Tela Cheia)</span>
+                <span>Apresentar</span>
               </>
             )}
           </button>
+
+          {isDirector && onOpenAuditModal && (
+            <button
+              type="button"
+              onClick={onOpenAuditModal}
+              className="glossy-pill glossy-pill-white px-3 py-2 text-xs gap-1.5 min-h-[42px]"
+              title="Ver quem editou ou acessou o painel"
+            >
+              <History className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>Atividade</span>
+            </button>
+          )}
+
+          {isDirector && onOpenUsersModal && (
+            <button
+              type="button"
+              onClick={onOpenUsersModal}
+              className="glossy-pill glossy-pill-white px-3 py-2 text-xs gap-1.5 min-h-[42px]"
+              title="Criar e gerenciar usuários"
+            >
+              <Users className="w-4 h-4 text-[#0F2B7B] shrink-0" />
+              <span>Usuários</span>
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onExportBackup}
             disabled={projectCount === 0}
-            className="glossy-pill glossy-pill-emerald px-4 py-2 text-xs gap-1.5 min-h-[44px]"
-            title="Baixar arquivo Backup JSON para salvar ou levar para outro computador"
+            className="glossy-pill glossy-pill-emerald px-3 py-2 text-xs gap-1.5 min-h-[42px]"
+            title="Baixar Backup JSON do banco online"
           >
             <Download className="w-4 h-4 shrink-0" />
             <span>Backup JSON</span>
           </button>
 
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="glossy-pill glossy-pill-white px-3 py-2 text-xs gap-1.5 min-h-[42px]"
+              title="Importar Backup JSON ou Planilha CSV para o Supabase"
+            >
+              <Upload className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>Importar</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="glossy-pill glossy-pill-white px-4 py-2 text-xs gap-1.5 min-h-[44px]"
-            title="Carregar arquivo Backup JSON de outro PC ou importar nova planilha CSV"
+            onClick={onOpenPasswordModal}
+            className="glossy-pill glossy-pill-white px-3 py-2 text-xs gap-1.5 min-h-[42px]"
+            title="Alterar minha senha"
           >
-            <Upload className="w-4 h-4 text-[#2563EB] shrink-0" />
-            <span>Carregar JSON / CSV</span>
+            <KeyRound className="w-4 h-4 text-[#4B5D82] shrink-0" />
+            <span>Senha</span>
           </button>
 
           <button
             type="button"
             onClick={handleLogoutClick}
             disabled={loggingOut}
-            className="glossy-pill glossy-pill-red px-3.5 py-2 text-xs gap-1.5 min-h-[44px]"
+            className="glossy-pill glossy-pill-red px-3 py-2 text-xs gap-1.5 min-h-[42px]"
             title="Encerrar sessão"
           >
             <LogOut className="w-4 h-4" />
@@ -168,8 +230,8 @@ export function AppHeader({
           </button>
         </div>
 
-        {/* Ações Mobile */}
-        <div className="flex md:hidden items-center gap-1.5 shrink-0">
+        {/* Ações Mobile / Tablet */}
+        <div className="flex lg:hidden items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onTogglePresentationMode}
@@ -178,7 +240,11 @@ export function AppHeader({
               presentationMode ? "glossy-pill-amber" : "glossy-pill-navy"
             )}
           >
-            {presentationMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            {presentationMode ? (
+              <Minimize2 className="w-4 h-4" />
+            ) : (
+              <Maximize2 className="w-4 h-4" />
+            )}
             <span>{presentationMode ? "Sair Tela" : "Apresentar"}</span>
           </button>
 
@@ -196,15 +262,45 @@ export function AppHeader({
 
       {/* Drawer Mobile */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-200 bg-white/95 backdrop-blur-xl px-4 py-4 space-y-2.5 shadow-lg">
+        <div className="lg:hidden border-t border-slate-200 bg-white/95 backdrop-blur-xl px-4 py-4 space-y-2.5 shadow-lg">
           <div className="flex items-center justify-between px-2 pb-2 border-b border-slate-100 text-xs">
             <div>
-              <p className="font-extrabold text-[#081940]">Usuário: {username}</p>
+              <p className="font-extrabold text-[#081940]">
+                {user.displayName} (@{user.username})
+              </p>
               <p className="font-semibold text-[#4B5D82]">
-                {projectCount} projetos salvos localmente neste PC
+                Perfil: {ROLE_BADGE[user.role]} • {projectCount} projetos online no Supabase
               </p>
             </div>
           </div>
+
+          {isDirector && onOpenAuditModal && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenAuditModal();
+              }}
+              className="glossy-pill glossy-pill-white w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
+            >
+              <History className="w-4 h-4 text-[#2563EB]" />
+              <span>Atividade de Edições</span>
+            </button>
+          )}
+
+          {isDirector && onOpenUsersModal && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenUsersModal();
+              }}
+              className="glossy-pill glossy-pill-white w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
+            >
+              <Users className="w-4 h-4 text-[#0F2B7B]" />
+              <span>Gerenciar Usuários</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -219,27 +315,43 @@ export function AppHeader({
             <span>Baixar Backup JSON</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              fileInputRef.current?.click();
-            }}
-            className="glossy-pill glossy-pill-white w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-[#2563EB]" />
-            <span>Carregar Backup JSON / CSV</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                fileInputRef.current?.click();
+              }}
+              className="glossy-pill glossy-pill-white w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-[#2563EB]" />
+              <span>Importar Backup JSON / CSV</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={handleLogoutClick}
-            disabled={loggingOut}
-            className="glossy-pill glossy-pill-red w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sair do Painel</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenPasswordModal();
+              }}
+              className="glossy-pill glossy-pill-white w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>Senha</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogoutClick}
+              disabled={loggingOut}
+              className="glossy-pill glossy-pill-red w-full py-2.5 px-4 text-xs gap-2 min-h-[44px]"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sair</span>
+            </button>
+          </div>
         </div>
       )}
     </header>

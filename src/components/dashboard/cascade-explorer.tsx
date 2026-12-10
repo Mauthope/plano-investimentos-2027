@@ -40,6 +40,7 @@ interface CascadeExplorerProps {
   groupMode: CascadeGroupMode;
   onChangeGroupMode: (mode: CascadeGroupMode) => void;
   presentationMode: boolean;
+  canEdit: boolean;
   excludedCount: number;
   onRestoreAllExcluded: () => void;
   onUpdateProject: (updated: InvestmentProject) => void;
@@ -112,12 +113,14 @@ export function CascadeExplorer({
   groupMode,
   onChangeGroupMode,
   presentationMode,
+  canEdit,
   excludedCount,
   onRestoreAllExcluded,
   onUpdateProject,
   onDeleteProject,
   onOpenNewProject,
 }: CascadeExplorerProps) {
+  const effectiveReadOnly = presentationMode || !canEdit;
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedSubgroups, setExpandedSubgroups] = useState<Set<string>>(
     new Set()
@@ -249,7 +252,7 @@ export function CascadeExplorer({
             <span>Recolher</span>
           </button>
 
-          {excludedCount > 0 && (
+          {excludedCount > 0 && canEdit && (
             <button
               type="button"
               onClick={onRestoreAllExcluded}
@@ -261,7 +264,7 @@ export function CascadeExplorer({
             </button>
           )}
 
-          {!presentationMode && (
+          {!effectiveReadOnly && (
             <button
               type="button"
               onClick={() => onOpenNewProject()}
@@ -488,15 +491,21 @@ export function CascadeExplorer({
                                       )}
                                     >
                                       <label
-                                        className="flex items-center justify-center pl-3.5 pr-1.5 py-2.5 cursor-pointer shrink-0"
+                                        className={cn(
+                                          "flex items-center justify-center pl-3.5 pr-1.5 py-2.5 shrink-0",
+                                          canEdit ? "cursor-pointer" : "opacity-60 cursor-not-allowed"
+                                        )}
                                         title={
-                                          isExcluded
-                                            ? "Desmarcar para contabilizar novamente nos totais"
-                                            : "Marcar para mudar a cor da linha e não contabilizar nos totais"
+                                          !canEdit
+                                            ? "Perfil somente leitura"
+                                            : isExcluded
+                                              ? "Desmarcar para contabilizar novamente nos totais"
+                                              : "Marcar para mudar a cor da linha e não contabilizar nos totais"
                                         }
                                       >
                                         <input
                                           type="checkbox"
+                                          disabled={!canEdit}
                                           checked={isExcluded}
                                           onChange={(e) =>
                                             onUpdateProject({
@@ -506,7 +515,7 @@ export function CascadeExplorer({
                                             })
                                           }
                                           aria-label={`Desconsiderar ${proj.id} dos totais`}
-                                          className="w-4 h-4 rounded accent-rose-600 cursor-pointer"
+                                          className="w-4 h-4 rounded accent-rose-600 cursor-pointer disabled:cursor-not-allowed"
                                         />
                                       </label>
 
@@ -652,6 +661,17 @@ export function CascadeExplorer({
                                                 Categoria:{" "}
                                                 <strong>{proj.category}</strong>
                                               </span>
+                                              {proj.updatedByName && (
+                                                <span className="glass-cell px-2.5 py-1 rounded-lg font-semibold text-[#4B5D82]">
+                                                  Última edição:{" "}
+                                                  <strong className="text-[#081940]">
+                                                    {proj.updatedByName}
+                                                  </strong>
+                                                  {proj.updatedAt
+                                                    ? ` • ${new Date(proj.updatedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`
+                                                    : ""}
+                                                </span>
+                                              )}
                                             </div>
                                           </div>
 
@@ -669,7 +689,7 @@ export function CascadeExplorer({
                                               </div>
                                             )}
 
-                                            {presentationMode && (
+                                            {effectiveReadOnly && (
                                               <div className="glass-cell rounded-xl p-3 space-y-1.5 text-xs">
                                                 <div className="flex justify-between">
                                                   <span className="text-[#4B5D82] font-semibold">
@@ -714,13 +734,13 @@ export function CascadeExplorer({
                                           </div>
                                         </div>
 
-                                        {/* Painel de Edição Local (aberto por padrão no Modo Edição) */}
-                                        {!presentationMode && (
+                                        {/* Painel de Edição Online (aberto por padrão no Modo Edição) */}
+                                        {!effectiveReadOnly && (
                                           <div className="rounded-2xl border border-blue-200/80 bg-white/90 p-3.5 sm:p-4 space-y-3">
                                             <div className="flex items-center justify-between gap-2">
                                               <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-extrabold text-[#1D4ED8]">
                                                 <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-                                                Edição Direta (salvamento automático no PC)
+                                                Edição Direta (salvamento automático no Supabase)
                                               </span>
 
                                               {confirmDeleteId === proj.id ? (
@@ -980,7 +1000,7 @@ export function CascadeExplorer({
                                 );
                               })}
 
-                              {!presentationMode && (
+                              {!effectiveReadOnly && (
                                 <div className="px-3.5 py-2.5 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
                                   <span className="text-[11px] font-semibold text-[#4B5D82]">
                                     Adicionar novo lançamento diretamente neste grupo

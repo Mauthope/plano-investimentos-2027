@@ -1,36 +1,35 @@
 import { describe, expect, it } from "vitest";
-import {
-  hashPassword,
-  safeCompareStrings,
-  verifyPassword,
-} from "@/lib/auth/password";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/token";
+import { validateStrongPassword } from "@/lib/security/validation";
 
-describe("local auth", () => {
-  it("hashes and verifies passwords safely", () => {
+describe("supabase auth & session tokens", () => {
+  it("hashes and verifies passwords safely with scrypt", () => {
     const hash = hashPassword("SenhaExemplo@2027");
     expect(verifyPassword("SenhaExemplo@2027", hash)).toBe(true);
     expect(verifyPassword("errada", hash)).toBe(false);
   });
 
-  it("compares strings in constant time", () => {
-    expect(safeCompareStrings("diretoria", "diretoria")).toBe(true);
-    expect(safeCompareStrings("diretoria", "outro")).toBe(false);
+  it("validates minimum password rules", () => {
+    expect(validateStrongPassword("12345")).not.toBeNull();
+    expect(validateStrongPassword("Senha1")).toBeNull();
   });
 
-  it("signs and verifies HMAC session tokens", () => {
+  it("signs and verifies HMAC session tokens with jti and sessionVersion", () => {
     const secret = "super-segredo-local-de-teste-com-mais-de-32-caracteres";
     const token = createSessionToken(
       {
-        userId: "local-diretoria",
+        userId: "00000000-0000-4000-8000-000000000001",
         username: "diretoria",
         displayName: "Diretoria Executiva",
-        role: "diretoria",
+        role: "director",
       },
-      secret
+      secret,
+      { sessionVersion: 3 }
     );
     const verified = verifySessionToken(token, secret);
     expect(verified?.username).toBe("diretoria");
+    expect(verified?.sv).toBe(3);
     expect(verifySessionToken(token, `${secret}-tampered`)).toBeNull();
   });
 });

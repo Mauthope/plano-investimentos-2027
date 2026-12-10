@@ -1,60 +1,163 @@
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getServerEnv } from "@/lib/env";
-import { safeCompareStrings } from "@/lib/auth/password";
+import {
+  dbCheckRateLimit,
+  dbClearRateLimit,
+  dbCreateSession,
+  dbGetUserByUsername,
+  dbWriteAuditLog,
+} from "@/lib/supabase/server";
+import { DUMMY_PASSWORD_HASH, verifyPassword } from "@/lib/auth/password";
 import {
   buildSessionCookieConfig,
   createSessionToken,
-} from "@/lib/auth/token";
+  SESSION_TTL_SECONDS,
+} from "@/lib/auth/session";
+import { getServerEnv } from "@/lib/env";
+import {
+  assertSameOrigin,
+  getClientIpHash,
+  safeErrorLog,
+} from "@/lib/security/http";
 
 const loginSchema = z.object({
-  username: z.string().trim().min(1, "Informe o usuário"),
-  password: z.string().min(1, "Informe a senha"),
+  username: z.string().trim().min(2, "Informe o usuário").max(64),
+  password: z.string().min(4, "Informe a senha").max(128),
 });
 
 export async function POST(request: NextRequest) {
+  if (!assertSameOrigin(request)) {
+    return NextResponse.json(
+      { error: "Origem da requisição não autorizada." },
+      { status: 403 }
+    );
+  }
+
+  let body: unknown;
   try {
-    const body = await request.json();
-    const parsed = loginSchema.safeParse(body);
-    if (!parsed.success) {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Corpo da requisição inválido." },
+      { status: 400 }
+    );
+  }
+
+  const parsed = loginSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Dados inválidos." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const ipHash = getClientIpHash(request);
+    const ipLimit = await dbCheckRateLimit({
+      bucketKey: `login:ip:${ipHash}`,
+      maxHits: 12,
+      windowSeconds: 300,
+    });
+    if (!ipLimit.allowed) {
       return NextResponse.json(
-        { error: "Usuário e senha são obrigatórios." },
-        { status: 400 }
+        { error: "Muitas tentativas. Aguarde alguns minutos e tente novamente." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(ipLimit.retryAfterSeconds) },
+        }
       );
     }
 
-    const env = getServerEnv();
-    const inputUser = parsed.data.username.toLowerCase();
-    const expectedUser = env.AUTH_USERNAME.toLowerCase();
+    const normalizedUsername = parsed.data.username.toLowerCase();
+    const userLimit = await dbCheckRateLimit({
+      bucketKey: `login:user:${normalizedUsername}`,
+      maxHits: 10,
+      windowSeconds: 900,
+    });
+    if (!userLimit.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Muitas tentativas para este usuário. Aguarde alguns minutos.",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(userLimit.retryAfterSeconds) },
+        }
+      );
+    }
 
-    const validUser = safeCompareStrings(inputUser, expectedUser);
-    const validPass = safeCompareStrings(parsed.data.password, env.AUTH_PASSWORD);
+    const user = await dbGetUserByUsername(parsed.data.username);
+    const passwordMatches = user
+      ? verifyPassword(parsed.data.password, user.password_hash)
+      : verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH);
 
-    if (!validUser || !validPass) {
+    if (!user || !user.is_active || !passwordMatches) {
+      await dbWriteAuditLog({
+        actorUserId: user?.id ?? null,
+        actorUsername: normalizedUsername,
+        actorDisplayName: user?.display_name ?? null,
+        action: "auth.login_failed",
+        targetType: "user",
+        targetId: user?.id ?? normalizedUsername,
+        ipHash,
+        metadata: { reason: "invalid_credentials" },
+      });
       return NextResponse.json(
         { error: "Usuário ou senha inválidos." },
         { status: 401 }
       );
     }
 
-    const token = createSessionToken(
-      {
-        userId: "local-diretoria",
-        username: env.AUTH_USERNAME,
-        displayName: "Diretoria Executiva",
-        role: "diretoria",
-      },
-      env.SESSION_SECRET
-    );
+    await dbClearRateLimit(`login:user:${normalizedUsername}`);
 
-    const response = NextResponse.json({ ok: true, redirectTo: "/" });
+    const sessionUser = {
+      userId: user.id,
+      username: user.username,
+      displayName: user.display_name,
+      role: user.role,
+    };
+
+    const jti = randomUUID();
+    const expiresAt = new Date(
+      Date.now() + SESSION_TTL_SECONDS * 1000
+    ).toISOString();
+    await dbCreateSession({
+      jti,
+      userId: user.id,
+      sessionVersion: user.session_version,
+      expiresAt,
+    });
+
+    await dbWriteAuditLog({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      actorDisplayName: user.display_name,
+      action: "auth.login_success",
+      targetType: "session",
+      targetId: jti,
+      ipHash,
+    });
+
+    const { SESSION_SECRET } = getServerEnv();
+    const token = createSessionToken(sessionUser, SESSION_SECRET, {
+      jti,
+      sessionVersion: user.session_version,
+    });
+    const response = NextResponse.json({
+      ok: true,
+      user: sessionUser,
+      redirectTo: "/",
+    });
+
     response.cookies.set(buildSessionCookieConfig(token));
     return response;
   } catch (err) {
-    const message =
-      err instanceof Error && err.message.includes("SESSION_SECRET")
-        ? "Variável SESSION_SECRET não configurada no ambiente."
-        : "Não foi possível validar o acesso.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    safeErrorLog("login", err);
+    return NextResponse.json(
+      { error: "Falha ao autenticar no servidor." },
+      { status: 500 }
+    );
   }
 }
