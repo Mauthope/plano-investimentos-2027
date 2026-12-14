@@ -3,8 +3,8 @@
 import React from "react";
 import { Check, Layers, ShieldAlert } from "lucide-react";
 import type {
+  DashboardView,
   InvestmentPriority,
-  PortfolioKind,
   PrioritySummary,
 } from "@/types/investment";
 import { PRIORITY_META } from "@/lib/investments/analytics";
@@ -14,14 +14,14 @@ import { cn } from "@/lib/utils";
 interface PrioritySelectorBarProps {
   summaries: PrioritySummary[];
   selectedPriorities: InvestmentPriority[];
-  portfolio?: PortfolioKind;
+  activeView?: DashboardView;
   onChangePriorities: (next: InvestmentPriority[]) => void;
 }
 
 export function PrioritySelectorBar({
   summaries,
   selectedPriorities,
-  portfolio = "investment",
+  activeView = "investment",
   onChangePriorities,
 }: PrioritySelectorBarProps) {
   const totalCount = summaries.reduce((acc, s) => acc + s.count, 0);
@@ -66,14 +66,18 @@ export function PrioritySelectorBar({
               <span
                 className={cn(
                   "inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border",
-                  portfolio === "budgeted"
+                  activeView === "budgeted"
                     ? "bg-amber-500/12 text-amber-900 border-amber-400/45"
-                    : "bg-blue-600/10 text-blue-950 border-blue-400/35"
+                    : activeView === "pe"
+                      ? "bg-indigo-600/12 text-indigo-950 border-indigo-400/45"
+                      : "bg-blue-600/10 text-blue-950 border-blue-400/35"
                 )}
               >
-                {portfolio === "budgeted"
+                {activeView === "budgeted"
                   ? "Carteira: Valor Contratado"
-                  : "Carteira: Valor Proposto de Investimento"}
+                  : activeView === "pe"
+                    ? "Carteira: Projeto de Investimento PE"
+                    : "Carteira: Valor Proposto de Investimento"}
               </span>
             </div>
             <p className="text-xs text-[#4B5D82] font-semibold">

@@ -17,6 +17,7 @@ import {
 import type { SessionUser } from "@/types/auth";
 import type {
   CascadeGroupMode,
+  DashboardView,
   InvestmentFilters,
   InvestmentPriority,
   InvestmentProject,
@@ -35,6 +36,7 @@ import {
   summarizePeProjects,
 } from "@/lib/investments/analytics";
 import {
+  buildBackupPayload,
   decodeSpreadsheetBuffer,
   parseBackupJson,
   parseInvestmentsCsv,
@@ -71,16 +73,37 @@ export function DashboardClient({
   initialBudgetedProjects,
 }: DashboardClientProps) {
   const router = useRouter();
-  const [activePortfolio, setActivePortfolio] =
-    useState<PortfolioKind>("investment");
+  const [activeView, setActiveView] = useState<DashboardView>("investment");
   const [investmentProjects, setInvestmentProjects] = useState<
     InvestmentProject[]
   >(initialInvestmentProjects);
   const [budgetedProjects, setBudgetedProjects] = useState<InvestmentProject[]>(
     initialBudgetedProjects
   );
+
+  // Carteiras mutuamente exclusivas (sem dupla contagem entre Card 1, Card 2 e Card 3)
+  const investmentNonPeProjects = useMemo(
+    () => investmentProjects.filter((p) => !p.isPe),
+    [investmentProjects]
+  );
+  const budgetedNonPeProjects = useMemo(
+    () => budgetedProjects.filter((p) => !p.isPe),
+    [budgetedProjects]
+  );
+  const peProjects = useMemo(
+    () => [
+      ...investmentProjects.filter((p) => Boolean(p.isPe)),
+      ...budgetedProjects.filter((p) => Boolean(p.isPe)),
+    ],
+    [investmentProjects, budgetedProjects]
+  );
+
   const projects =
-    activePortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+    activeView === "budgeted"
+      ? budgetedNonPeProjects
+      : activeView === "pe"
+        ? peProjects
+        : investmentNonPeProjects;
 
   const setPortfolioProjects = (
     target: PortfolioKind,
@@ -95,9 +118,17 @@ export function DashboardClient({
     }
   };
 
-  const handleSelectPortfolio = (next: PortfolioKind) => {
-    if (next === activePortfolio) return;
-    setActivePortfolio(next);
+  const resolveProjectPortfolio = (id: string): PortfolioKind => {
+    if (activeView === "investment") return "investment";
+    if (activeView === "budgeted") return "budgeted";
+    return budgetedProjects.some((p) => p.id === id)
+      ? "budgeted"
+      : "investment";
+  };
+
+  const handleSelectView = (next: DashboardView) => {
+    if (next === activeView) return;
+    setActiveView(next);
     setFilters(DEFAULT_FILTERS);
   };
   const [syncing, setSyncing] = useState(false);
@@ -182,8 +213,27 @@ export function DashboardClient({
   };
 
   const handleExportBackup = async () => {
-    const targetPortfolio = activePortfolio;
+    const view = activeView;
     try {
+      if (view === "pe") {
+        const payload = buildBackupPayload(peProjects, "budgeted");
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        const fileName = `backup-pe-2027-${new Date().toISOString().slice(0, 10)}.json`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast("success", "Backup JSON dos projetos PE baixado.");
+        return;
+      }
+
+      const targetPortfolio: PortfolioKind = view;
       const res = await fetch(`/api/backup?portfolio=${targetPortfolio}`, {
         cache: "no-store",
       });
@@ -217,25 +267,33 @@ export function DashboardClient({
 
   const handleImportFile = async (file: File) => {
     if (!canEdit) return;
-    const targetPortfolio = activePortfolio;
+    const view = activeView;
+    const targetPortfolio: PortfolioKind =
+      view === "investment" ? "investment" : "budgeted";
     setSyncing(true);
     try {
       const text = decodeSpreadsheetBuffer(await file.arrayBuffer());
       const isCsv = file.name.toLowerCase().endsWith(".csv");
-      const imported = isCsv
+      const rawImported = isCsv
         ? parseInvestmentsCsv(text)
         : parseBackupJson(text);
 
-      if (imported.length === 0) {
+      if (rawImported.length === 0) {
         throw new Error("Nenhum projeto válido encontrado no arquivo.");
       }
+
+      const imported =
+        view === "pe"
+          ? rawImported.map((p) => ({ ...p, isPe: true }))
+          : rawImported;
+      const importMode = view === "pe" ? "merge" : "replace";
 
       const res = await fetch("/api/investments/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           portfolio: targetPortfolio,
-          mode: "replace",
+          mode: importMode,
           source: isCsv ? "csv" : "json",
           projects: imported,
         }),
@@ -248,13 +306,25 @@ export function DashboardClient({
         throw new Error(json.error || "Falha ao importar no Supabase.");
       }
 
-      setPortfolioProjects(targetPortfolio, json.projects);
+      if (importMode === "merge") {
+        setPortfolioProjects(targetPortfolio, (prev) => {
+          const map = new Map(prev.map((p) => [p.id, p]));
+          for (const item of json.projects!) {
+            map.set(item.id, item);
+          }
+          return Array.from(map.values());
+        });
+      } else {
+        setPortfolioProjects(targetPortfolio, json.projects);
+      }
       setLastSyncedAt(new Date().toISOString());
       setFilters(DEFAULT_FILTERS);
       const portfolioLabel =
-        targetPortfolio === "budgeted"
-          ? "Valor Contratado"
-          : "Valor Proposto de Investimento";
+        view === "pe"
+          ? "Projeto de Investimento PE"
+          : view === "budgeted"
+            ? "Valor Contratado"
+            : "Valor Proposto de Investimento";
       if (isCsv && text.includes("\uFFFD")) {
         showToast(
           "error",
@@ -280,9 +350,12 @@ export function DashboardClient({
 
   const handleUpdateProject = async (updated: InvestmentProject) => {
     if (!canEdit) return;
-    const targetPortfolio = activePortfolio;
+    const targetPortfolio = resolveProjectPortfolio(updated.id);
     const snapshot =
       targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
+    const previousItem = snapshot.find((p) => p.id === updated.id);
+    const peChanged = Boolean(previousItem?.isPe) !== Boolean(updated.isPe);
+
     setPortfolioProjects(targetPortfolio, (prev) =>
       prev.map((p) =>
         p.id === updated.id
@@ -317,6 +390,14 @@ export function DashboardClient({
         prev.map((p) => (p.id === json.project!.id ? json.project! : p))
       );
       setLastSyncedAt(new Date().toISOString());
+      if (peChanged) {
+        showToast(
+          "success",
+          updated.isPe
+            ? `Projeto ${updated.id} movido para Projeto de Investimento PE.`
+            : `Projeto ${updated.id} retornou para ${targetPortfolio === "budgeted" ? "Valor Contratado" : "Valor Proposto de Investimento"}.`
+        );
+      }
     } catch (err) {
       setPortfolioProjects(targetPortfolio, snapshot);
       showToast(
@@ -330,7 +411,7 @@ export function DashboardClient({
 
   const handleDeleteProject = async (id: string) => {
     if (!canEdit) return;
-    const targetPortfolio = activePortfolio;
+    const targetPortfolio = resolveProjectPortfolio(id);
     const snapshot =
       targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
     setPortfolioProjects(targetPortfolio, (prev) =>
@@ -362,7 +443,8 @@ export function DashboardClient({
 
   const handleCreateProject = async (project: InvestmentProject) => {
     if (!canEdit) return;
-    const targetPortfolio = activePortfolio;
+    const targetPortfolio: PortfolioKind =
+      activeView === "investment" ? "investment" : "budgeted";
     const snapshot =
       targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
     const exists = snapshot.some((p) => p.id === project.id);
@@ -408,24 +490,31 @@ export function DashboardClient({
 
   const handleRestoreAllExcluded = async () => {
     if (!canEdit) return;
-    const targetPortfolio = activePortfolio;
-    const snapshot =
-      targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
-    setPortfolioProjects(targetPortfolio, (prev) =>
-      prev.map((p) =>
-        p.excludedFromTotals ? { ...p, excludedFromTotals: false } : p
-      )
-    );
+    const view = activeView;
+    const targets: PortfolioKind[] =
+      view === "pe" ? ["investment", "budgeted"] : [view];
+    const snapInv = investmentProjects;
+    const snapBud = budgetedProjects;
+
+    for (const target of targets) {
+      setPortfolioProjects(target, (prev) =>
+        prev.map((p) =>
+          p.excludedFromTotals ? { ...p, excludedFromTotals: false } : p
+        )
+      );
+    }
     setSyncing(true);
 
     try {
-      const res = await fetch("/api/investments/restore-excluded", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ portfolio: targetPortfolio }),
-      });
-      if (!res.ok) {
-        throw new Error("Erro ao reativar itens no Supabase.");
+      for (const target of targets) {
+        const res = await fetch("/api/investments/restore-excluded", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ portfolio: target }),
+        });
+        if (!res.ok) {
+          throw new Error("Erro ao reativar itens no Supabase.");
+        }
       }
       setLastSyncedAt(new Date().toISOString());
       showToast(
@@ -433,7 +522,8 @@ export function DashboardClient({
         "Todos os itens voltaram a ser contabilizados nos totais."
       );
     } catch (err) {
-      setPortfolioProjects(targetPortfolio, snapshot);
+      setInvestmentProjects(snapInv);
+      setBudgetedProjects(snapBud);
       showToast(
         "error",
         err instanceof Error ? err.message : "Erro ao reativar itens."
@@ -505,27 +595,27 @@ export function DashboardClient({
 
   const totalInvestmentAll = useMemo(
     () =>
-      investmentProjects.reduce(
+      investmentNonPeProjects.reduce(
         (acc, p) => acc + getEffectiveEstimatedValue(p),
         0
       ),
-    [investmentProjects]
+    [investmentNonPeProjects]
   );
   const investmentActiveCount = useMemo(
-    () => investmentProjects.filter((p) => !p.excludedFromTotals).length,
-    [investmentProjects]
+    () => investmentNonPeProjects.filter((p) => !p.excludedFromTotals).length,
+    [investmentNonPeProjects]
   );
   const totalBudgetedAll = useMemo(
     () =>
-      budgetedProjects.reduce(
+      budgetedNonPeProjects.reduce(
         (acc, p) => acc + getEffectiveEstimatedValue(p),
         0
       ),
-    [budgetedProjects]
+    [budgetedNonPeProjects]
   );
   const budgetedActiveCount = useMemo(
-    () => budgetedProjects.filter((p) => !p.excludedFromTotals).length,
-    [budgetedProjects]
+    () => budgetedNonPeProjects.filter((p) => !p.excludedFromTotals).length,
+    [budgetedNonPeProjects]
   );
   const totalFilteredEstimated = useMemo(
     () =>
@@ -561,11 +651,6 @@ export function DashboardClient({
     () => filteredProjects.filter((p) => p.excludedFromTotals).length,
     [filteredProjects]
   );
-  const activeFilteredCount = filteredProjects.length - excludedFilteredCount;
-  const peFiltered = useMemo(
-    () => summarizePeProjects(filteredProjects),
-    [filteredProjects]
-  );
   const peInvestmentAll = useMemo(
     () => summarizePeProjects(investmentProjects),
     [investmentProjects]
@@ -593,18 +678,22 @@ export function DashboardClient({
   };
 
   const nextSuggestedId = useMemo(() => {
-    const prefix = activePortfolio === "budgeted" ? "ORC" : "INV";
+    const isInvestmentTarget = activeView === "investment";
+    const sourceList = isInvestmentTarget
+      ? investmentProjects
+      : budgetedProjects;
+    const prefix = isInvestmentTarget ? "INV" : "ORC";
     const regex = new RegExp(`^${prefix}-(\\d+)$`, "i");
-    const nums = projects
+    const nums = sourceList
       .map((p) => {
         const m = p.id.match(regex);
         return m ? Number(m[1]) : 0;
       })
       .filter((n) => Number.isFinite(n));
-    const fallbackBase = activePortfolio === "budgeted" ? 0 : 108;
+    const fallbackBase = isInvestmentTarget ? 108 : 0;
     const max = nums.length > 0 ? Math.max(...nums) : fallbackBase;
     return `${prefix}-${String(max + 1).padStart(3, "0")}`;
-  }, [projects, activePortfolio]);
+  }, [investmentProjects, budgetedProjects, activeView]);
 
   return (
     <div className="min-h-screen flex flex-col justify-between">
@@ -671,13 +760,13 @@ export function DashboardClient({
           <PrioritySelectorBar
             summaries={prioritySummariesForSelector}
             selectedPriorities={filters.priorities}
-            portfolio={activePortfolio}
+            activeView={activeView}
             onChangePriorities={(next) =>
               setFilters((prev) => ({ ...prev, priorities: next }))
             }
           />
 
-          {/* 2. KPIs Consolidados (KPI 1 e KPI 2 alternam Investimento × Orçado) */}
+          {/* 2. KPIs Consolidados (Cards 1, 2 e 3 alternam Proposto × Contratado × PE sem dupla contagem) */}
           <section
             aria-label="Indicadores Consolidados"
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
@@ -685,52 +774,52 @@ export function DashboardClient({
             <MetricCard
               title="Valor Proposto de Investimento"
               value={formatCurrency(
-                activePortfolio === "investment"
+                activeView === "investment"
                   ? totalFilteredEstimated
                   : totalInvestmentAll
               )}
               icon={DollarSign}
               accentColor="cyan"
-              onClick={() => handleSelectPortfolio("investment")}
-              isActive={activePortfolio === "investment"}
+              onClick={() => handleSelectView("investment")}
+              isActive={activeView === "investment"}
               actionHint={
-                activePortfolio === "investment"
+                activeView === "investment"
                   ? "Em exibição"
                   : "Clique para abrir"
               }
               badge={{
                 label:
-                  activePortfolio === "investment"
+                  activeView === "investment"
                     ? `${formatPercent(totalFilteredEstimated, totalInvestmentAll)} do plano proposto`
                     : `${investmentActiveCount} projetos ativos`,
                 sentiment: "info",
               }}
               subtitle={
-                activePortfolio === "investment"
-                  ? `Plano proposto: ${formatCurrency(totalInvestmentAll)}`
-                  : "Clique para voltar ao valor proposto"
+                activeView === "investment"
+                  ? `Plano proposto (sem PE): ${formatCurrency(totalInvestmentAll)}`
+                  : "Clique para abrir valor proposto"
               }
             />
 
             <MetricCard
               title="Valor Contratado"
               value={formatCurrency(
-                activePortfolio === "budgeted"
+                activeView === "budgeted"
                   ? totalFilteredEstimated
                   : totalBudgetedAll
               )}
               icon={Calculator}
               accentColor="amber"
-              onClick={() => handleSelectPortfolio("budgeted")}
-              isActive={activePortfolio === "budgeted"}
+              onClick={() => handleSelectView("budgeted")}
+              isActive={activeView === "budgeted"}
               actionHint={
-                activePortfolio === "budgeted"
+                activeView === "budgeted"
                   ? "Em exibição"
                   : "Clique para abrir"
               }
               badge={{
                 label:
-                  activePortfolio === "budgeted"
+                  activeView === "budgeted"
                     ? totalBudgetedAll > 0
                       ? `${formatPercent(totalFilteredEstimated, totalBudgetedAll)} do total contratado`
                       : "Carteira aberta"
@@ -740,25 +829,38 @@ export function DashboardClient({
                 sentiment: budgetedActiveCount > 0 ? "positive" : "neutral",
               }}
               subtitle={
-                activePortfolio === "budgeted"
-                  ? `Total contratado: ${formatCurrency(totalBudgetedAll)}`
+                activeView === "budgeted"
+                  ? `Total contratado (sem PE): ${formatCurrency(totalBudgetedAll)}`
                   : "Clique para acessar valor contratado"
               }
             />
 
             <MetricCard
               title="Projeto de Investimento PE"
-              value={formatCurrency(peFiltered.total)}
+              value={formatCurrency(
+                activeView === "pe" ? totalFilteredEstimated : peCombinedTotal
+              )}
               icon={BookmarkCheck}
               accentColor="violet"
+              onClick={() => handleSelectView("pe")}
+              isActive={activeView === "pe"}
+              actionHint={
+                activeView === "pe" ? "Em exibição" : "Clique para abrir"
+              }
               badge={{
                 label:
-                  peFiltered.count > 0
-                    ? `${peFiltered.count} proj. PE (${formatPercent(peFiltered.total, totalFilteredEstimated)}) • ${activeFilteredCount} ativos`
-                    : `0 proj. PE • ${activeFilteredCount} ativos`,
-                sentiment: peFiltered.count > 0 ? "info" : "neutral",
+                  activeView === "pe"
+                    ? peCombinedTotal > 0
+                      ? `${peCombinedCount} proj. PE (${formatPercent(totalFilteredEstimated, peCombinedTotal)})`
+                      : "0 proj. PE"
+                    : `${peCombinedCount} proj. PE`,
+                sentiment: peCombinedCount > 0 ? "info" : "neutral",
               }}
-              subtitle={`Total PE geral (Proposto + Contratado): ${formatCurrency(peCombinedTotal)} (${peCombinedCount} proj.)`}
+              subtitle={
+                activeView === "pe"
+                  ? `Proposto PE: ${formatCompactCurrency(peInvestmentAll.total)} • Contratado PE: ${formatCompactCurrency(peBudgetedAll.total)}`
+                  : `Total PE geral: ${formatCurrency(peCombinedTotal)}`
+              }
             />
 
             <MetricCard
@@ -789,14 +891,18 @@ export function DashboardClient({
               </div>
               <div className="space-y-2">
                 <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-[#081940]">
-                  {activePortfolio === "budgeted"
-                    ? "Nenhum projeto contratado cadastrado ainda"
-                    : "Nenhum investimento cadastrado no banco"}
+                  {activeView === "pe"
+                    ? "Nenhum projeto marcado como PE ainda"
+                    : activeView === "budgeted"
+                      ? "Nenhum projeto contratado cadastrado ainda"
+                      : "Nenhum investimento cadastrado no banco"}
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#4B5D82] leading-relaxed">
-                  {activePortfolio === "budgeted"
-                    ? "Esta carteira é independente do Valor Proposto de Investimento. Cadastre projetos manualmente ou importe a planilha CSV / Backup JSON para popular os valores contratados."
-                    : "Importe a planilha CSV ou um Backup JSON para popular o banco online do Supabase."}
+                  {activeView === "pe"
+                    ? "Marque o checkbox PE dentro de qualquer projeto em Valor Proposto ou Valor Contratado — ou cadastre um novo projeto PE diretamente abaixo."
+                    : activeView === "budgeted"
+                      ? "Esta carteira é independente do Valor Proposto de Investimento. Cadastre projetos manualmente ou importe a planilha CSV / Backup JSON para popular os valores contratados."
+                      : "Importe a planilha CSV ou um Backup JSON para popular o banco online do Supabase."}
                 </p>
               </div>
               {canEdit && (
@@ -811,9 +917,11 @@ export function DashboardClient({
                   >
                     <Plus className="w-4 h-4" />
                     <span>
-                      {activePortfolio === "budgeted"
-                        ? "Cadastrar Projeto Contratado"
-                        : "Cadastrar Investimento"}
+                      {activeView === "pe"
+                        ? "Cadastrar Projeto PE"
+                        : activeView === "budgeted"
+                          ? "Cadastrar Projeto Contratado"
+                          : "Cadastrar Investimento"}
                     </span>
                   </button>
                   <button
@@ -840,7 +948,7 @@ export function DashboardClient({
                 onChangeGroupMode={setGroupMode}
                 presentationMode={presentationMode}
                 canEdit={canEdit}
-                portfolio={activePortfolio}
+                activeView={activeView}
                 existingFactories={allKnownOptions.factories}
                 existingAreas={allKnownOptions.areas}
                 existingCategories={allKnownOptions.categories}
@@ -918,7 +1026,7 @@ export function DashboardClient({
 
       {newModalOpen && canEdit && (
         <NewProjectModal
-          portfolio={activePortfolio}
+          activeView={activeView}
           existingFactories={allKnownOptions.factories}
           existingAreas={allKnownOptions.areas}
           existingCategories={allKnownOptions.categories}

@@ -99,7 +99,7 @@ export function MetricCard({
       <div className="relative z-10 w-full">
         <div className="flex items-center justify-between gap-2.5 mb-3">
           <div className="min-w-0 flex flex-col gap-0.5">
-            <span className="text-[11px] uppercase tracking-[0.11em] font-extrabold text-[#4B5D82] truncate">
+            <span className="text-[11px] uppercase tracking-[0.09em] leading-tight font-extrabold text-[#4B5D82]">
               {title}
             </span>
             {actionHint && (

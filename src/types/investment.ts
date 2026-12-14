@@ -2,6 +2,8 @@ export type InvestmentPriority = 1 | 2 | 3;
 
 export type PortfolioKind = "investment" | "budgeted";
 
+export type DashboardView = "investment" | "budgeted" | "pe";
+
 export type InvestmentStatus =
   | "Em estudo"
   | "Em cotação"

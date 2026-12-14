@@ -17,10 +17,10 @@ import {
 import type {
   CascadeGroupMode,
   CascadeProjectGroup,
+  DashboardView,
   InvestmentPriority,
   InvestmentProject,
   InvestmentStatus,
-  PortfolioKind,
 } from "@/types/investment";
 import {
   PRIORITY_META,
@@ -43,7 +43,7 @@ interface CascadeExplorerProps {
   onChangeGroupMode: (mode: CascadeGroupMode) => void;
   presentationMode: boolean;
   canEdit: boolean;
-  portfolio?: PortfolioKind;
+  activeView?: DashboardView;
   existingFactories?: string[];
   existingAreas?: string[];
   existingCategories?: string[];
@@ -120,7 +120,7 @@ export function CascadeExplorer({
   onChangeGroupMode,
   presentationMode,
   canEdit,
-  portfolio = "investment",
+  activeView = "investment",
   existingFactories = [],
   existingAreas = [],
   existingCategories = [],
@@ -131,7 +131,12 @@ export function CascadeExplorer({
   onOpenNewProject,
 }: CascadeExplorerProps) {
   const effectiveReadOnly = presentationMode || !canEdit;
-  const itemNoun = portfolio === "budgeted" ? "Projeto Contratado" : "Investimento";
+  const itemNoun =
+    activeView === "pe"
+      ? "Projeto PE"
+      : activeView === "budgeted"
+        ? "Projeto Contratado"
+        : "Investimento";
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedSubgroups, setExpandedSubgroups] = useState<Set<string>>(
     new Set()
