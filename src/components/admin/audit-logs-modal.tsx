@@ -201,7 +201,7 @@ export function AuditLogsModal({ isOpen, onClose }: AuditLogsModalProps) {
                       )}
                       {meta.portfolio === "budgeted" && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold border bg-amber-500/12 text-amber-900 border-amber-400/45">
-                          Orçado
+                          Contratado
                         </span>
                       )}
                     </div>
@@ -215,6 +215,7 @@ export function AuditLogsModal({ isOpen, onClose }: AuditLogsModalProps) {
                           ? ` • Est.: ${formatCurrency(meta.estimatedValue)}`
                           : ""}
                         {meta.excludedFromTotals ? " • Fora dos totais" : ""}
+                        {meta.isPe ? " • PE" : ""}
                       </p>
                     )}
                     {typeof meta.count === "number" && (

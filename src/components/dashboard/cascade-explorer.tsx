@@ -131,7 +131,7 @@ export function CascadeExplorer({
   onOpenNewProject,
 }: CascadeExplorerProps) {
   const effectiveReadOnly = presentationMode || !canEdit;
-  const itemNoun = portfolio === "budgeted" ? "Projeto Orçado" : "Investimento";
+  const itemNoun = portfolio === "budgeted" ? "Projeto Contratado" : "Investimento";
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedSubgroups, setExpandedSubgroups] = useState<Set<string>>(
     new Set()
@@ -567,6 +567,15 @@ export function CascadeExplorer({
                                             {proj.title}
                                           </span>
 
+                                          {proj.isPe && (
+                                            <span
+                                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-600/15 text-indigo-900 border border-indigo-400/50 shrink-0"
+                                              title="Projeto de Investimento PE"
+                                            >
+                                              PE
+                                            </span>
+                                          )}
+
                                           {isExcluded && (
                                             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600/15 text-rose-900 border border-rose-400/50 shrink-0">
                                               Fora dos totais
@@ -708,6 +717,14 @@ export function CascadeExplorer({
                                                   </span>
                                                   <strong className="text-[#081940]">
                                                     {proj.owner || "Não informado"}
+                                                  </strong>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                  <span className="text-[#4B5D82] font-semibold">
+                                                    Projeto PE:
+                                                  </span>
+                                                  <strong className="text-[#081940]">
+                                                    {proj.isPe ? "Sim" : "Não"}
                                                   </strong>
                                                 </div>
                                                 <div className="flex justify-between">
@@ -1171,6 +1188,26 @@ export function CascadeExplorer({
                                                 />
                                               </label>
                                             </div>
+
+                                            <label className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/55 hover:bg-indigo-50 transition-colors cursor-pointer select-none">
+                                              <input
+                                                type="checkbox"
+                                                checked={Boolean(proj.isPe)}
+                                                onChange={(e) =>
+                                                  onUpdateProject({
+                                                    ...proj,
+                                                    isPe: e.target.checked,
+                                                  })
+                                                }
+                                                className="w-4 h-4 rounded accent-[#2563EB] cursor-pointer"
+                                              />
+                                              <span className="text-xs font-extrabold text-[#081940]">
+                                                PE — Projeto de Investimento PE
+                                              </span>
+                                              <span className="text-[11px] font-semibold text-[#4B5D82]">
+                                                (quando marcado, o valor deste projeto é somado no card Projeto de Investimento PE)
+                                              </span>
+                                            </label>
                                           </div>
                                         )}
                                       </div>

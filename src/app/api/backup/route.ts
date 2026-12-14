@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const payload = buildBackupPayload(projects, portfolio);
     const stamp = new Date().toISOString().slice(0, 10);
     const prefix =
-      portfolio === "budgeted" ? "backup-orcados-2027" : "backup-investimentos-2027";
+      portfolio === "budgeted" ? "backup-contratados-2027" : "backup-proposto-investimentos-2027";
 
     return new NextResponse(JSON.stringify(payload, null, 2), {
       status: 200,

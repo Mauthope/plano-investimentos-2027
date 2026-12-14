@@ -112,6 +112,7 @@ export async function POST(request: NextRequest) {
         estimatedValue: saved.estimatedValue,
         approvedValue: saved.approvedValue,
         excludedFromTotals: Boolean(saved.excludedFromTotals),
+        isPe: Boolean(saved.isPe),
       },
     });
 

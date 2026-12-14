@@ -4,12 +4,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  BookmarkCheck,
   Calculator,
   CheckCircle2,
   DollarSign,
   FileSpreadsheet,
   FolderCheck,
-  Layers,
   Plus,
   ShieldCheck,
   Upload,
@@ -32,6 +32,7 @@ import {
   summarizeByDimension,
   summarizeByMonth,
   summarizeByPriority,
+  summarizePeProjects,
 } from "@/lib/investments/analytics";
 import {
   decodeSpreadsheetBuffer,
@@ -195,8 +196,8 @@ export function DashboardClient({
       const match = cd.match(/filename="([^"]+)"/);
       const prefix =
         targetPortfolio === "budgeted"
-          ? "backup-orcados-2027"
-          : "backup-investimentos-2027";
+          ? "backup-contratados-2027"
+          : "backup-proposto-investimentos-2027";
       const fileName =
         match?.[1] || `${prefix}-${new Date().toISOString().slice(0, 10)}.json`;
 
@@ -251,7 +252,9 @@ export function DashboardClient({
       setLastSyncedAt(new Date().toISOString());
       setFilters(DEFAULT_FILTERS);
       const portfolioLabel =
-        targetPortfolio === "budgeted" ? "Orçados" : "Investimentos";
+        targetPortfolio === "budgeted"
+          ? "Valor Contratado"
+          : "Valor Proposto de Investimento";
       if (isCsv && text.includes("\uFFFD")) {
         showToast(
           "error",
@@ -559,15 +562,20 @@ export function DashboardClient({
     [filteredProjects]
   );
   const activeFilteredCount = filteredProjects.length - excludedFilteredCount;
-  const missingPriceCount = useMemo(
-    () =>
-      filteredProjects.filter(
-        (p) => !p.excludedFromTotals && p.estimatedValue === 0
-      ).length,
+  const peFiltered = useMemo(
+    () => summarizePeProjects(filteredProjects),
     [filteredProjects]
   );
-  const avgTicket =
-    activeFilteredCount > 0 ? totalFilteredEstimated / activeFilteredCount : 0;
+  const peInvestmentAll = useMemo(
+    () => summarizePeProjects(investmentProjects),
+    [investmentProjects]
+  );
+  const peBudgetedAll = useMemo(
+    () => summarizePeProjects(budgetedProjects),
+    [budgetedProjects]
+  );
+  const peCombinedTotal = peInvestmentAll.total + peBudgetedAll.total;
+  const peCombinedCount = peInvestmentAll.count + peBudgetedAll.count;
 
   const allKnownOptions = useMemo(() => {
     const merged = [...investmentProjects, ...budgetedProjects];
@@ -675,7 +683,7 @@ export function DashboardClient({
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
           >
             <MetricCard
-              title="Valor Estimado Investimento"
+              title="Valor Proposto de Investimento"
               value={formatCurrency(
                 activePortfolio === "investment"
                   ? totalFilteredEstimated
@@ -693,19 +701,19 @@ export function DashboardClient({
               badge={{
                 label:
                   activePortfolio === "investment"
-                    ? `${formatPercent(totalFilteredEstimated, totalInvestmentAll)} do plano total`
+                    ? `${formatPercent(totalFilteredEstimated, totalInvestmentAll)} do plano proposto`
                     : `${investmentActiveCount} projetos ativos`,
                 sentiment: "info",
               }}
               subtitle={
                 activePortfolio === "investment"
-                  ? `Plano completo: ${formatCurrency(totalInvestmentAll)}`
-                  : "Clique para voltar aos investimentos"
+                  ? `Plano proposto: ${formatCurrency(totalInvestmentAll)}`
+                  : "Clique para voltar ao valor proposto"
               }
             />
 
             <MetricCard
-              title="Valor Estimado Orçado"
+              title="Valor Contratado"
               value={formatCurrency(
                 activePortfolio === "budgeted"
                   ? totalFilteredEstimated
@@ -724,38 +732,33 @@ export function DashboardClient({
                 label:
                   activePortfolio === "budgeted"
                     ? totalBudgetedAll > 0
-                      ? `${formatPercent(totalFilteredEstimated, totalBudgetedAll)} do total orçado`
+                      ? `${formatPercent(totalFilteredEstimated, totalBudgetedAll)} do total contratado`
                       : "Carteira aberta"
                     : budgetedActiveCount > 0
-                      ? `${budgetedActiveCount} projetos orçados`
+                      ? `${budgetedActiveCount} projetos contratados`
                       : "Aguardando carga",
                 sentiment: budgetedActiveCount > 0 ? "positive" : "neutral",
               }}
               subtitle={
                 activePortfolio === "budgeted"
-                  ? `Total orçado: ${formatCurrency(totalBudgetedAll)}`
-                  : "Clique para acessar projetos orçados"
+                  ? `Total contratado: ${formatCurrency(totalBudgetedAll)}`
+                  : "Clique para acessar valor contratado"
               }
             />
 
             <MetricCard
-              title="Projetos Selecionados"
-              value={`${activeFilteredCount} projetos`}
-              icon={Layers}
+              title="Projeto de Investimento PE"
+              value={formatCurrency(peFiltered.total)}
+              icon={BookmarkCheck}
               accentColor="violet"
               badge={{
                 label:
-                  excludedFilteredCount > 0
-                    ? `${excludedFilteredCount} fora dos totais`
-                    : missingPriceCount > 0
-                      ? `${missingPriceCount} sem valor estimado`
-                      : "100% orçados",
-                sentiment:
-                  excludedFilteredCount > 0 || missingPriceCount > 0
-                    ? "negative"
-                    : "positive",
+                  peFiltered.count > 0
+                    ? `${peFiltered.count} proj. PE (${formatPercent(peFiltered.total, totalFilteredEstimated)}) • ${activeFilteredCount} ativos`
+                    : `0 proj. PE • ${activeFilteredCount} ativos`,
+                sentiment: peFiltered.count > 0 ? "info" : "neutral",
               }}
-              subtitle={`Ticket médio: ${formatCompactCurrency(avgTicket)} / projeto`}
+              subtitle={`Total PE geral (Proposto + Contratado): ${formatCurrency(peCombinedTotal)} (${peCombinedCount} proj.)`}
             />
 
             <MetricCard
@@ -787,12 +790,12 @@ export function DashboardClient({
               <div className="space-y-2">
                 <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-[#081940]">
                   {activePortfolio === "budgeted"
-                    ? "Nenhum projeto orçado cadastrado ainda"
+                    ? "Nenhum projeto contratado cadastrado ainda"
                     : "Nenhum investimento cadastrado no banco"}
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#4B5D82] leading-relaxed">
                   {activePortfolio === "budgeted"
-                    ? "Esta carteira é independente do Valor Estimado Investimento. Cadastre projetos manualmente ou importe a planilha CSV / Backup JSON para popular os projetos orçados."
+                    ? "Esta carteira é independente do Valor Proposto de Investimento. Cadastre projetos manualmente ou importe a planilha CSV / Backup JSON para popular os valores contratados."
                     : "Importe a planilha CSV ou um Backup JSON para popular o banco online do Supabase."}
                 </p>
               </div>
@@ -809,7 +812,7 @@ export function DashboardClient({
                     <Plus className="w-4 h-4" />
                     <span>
                       {activePortfolio === "budgeted"
-                        ? "Cadastrar Projeto Orçado"
+                        ? "Cadastrar Projeto Contratado"
                         : "Cadastrar Investimento"}
                     </span>
                   </button>

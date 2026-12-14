@@ -72,8 +72,8 @@ export function PrioritySelectorBar({
                 )}
               >
                 {portfolio === "budgeted"
-                  ? "Carteira: Valor Estimado Orçado"
-                  : "Carteira: Valor Estimado Investimento"}
+                  ? "Carteira: Valor Contratado"
+                  : "Carteira: Valor Proposto de Investimento"}
               </span>
             </div>
             <p className="text-xs text-[#4B5D82] font-semibold">

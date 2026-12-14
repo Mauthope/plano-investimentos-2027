@@ -69,6 +69,7 @@ export const DEFAULT_FILTERS: InvestmentFilters = {
   category: "",
   status: "",
   launched: "all",
+  peFilter: "all",
   owner: "",
   month: "",
   search: "",
@@ -93,6 +94,8 @@ export function filterInvestments(
     if (filters.status && p.status !== filters.status) return false;
     if (filters.launched === "sim" && !p.launched) return false;
     if (filters.launched === "nao" && p.launched) return false;
+    if (filters.peFilter === "pe" && !p.isPe) return false;
+    if (filters.peFilter === "non_pe" && p.isPe) return false;
     if (filters.owner) {
       if (filters.owner === "__SEM_RESP__") {
         if (p.owner) return false;
@@ -121,6 +124,23 @@ export function getEffectiveEstimatedValue(p: InvestmentProject): number {
 
 export function getEffectiveApprovedValue(p: InvestmentProject): number {
   return p.excludedFromTotals ? 0 : (p.approvedValue ?? 0);
+}
+
+/** Consolida quantidade e valor efetivo dos projetos marcados com checkbox PE. */
+export function summarizePeProjects(projects: InvestmentProject[]): {
+  count: number;
+  total: number;
+} {
+  let count = 0;
+  let total = 0;
+  for (const p of projects) {
+    if (!p.isPe) continue;
+    if (!p.excludedFromTotals) {
+      count += 1;
+      total += p.estimatedValue;
+    }
+  }
+  return { count, total };
 }
 
 export function summarizeByPriority(

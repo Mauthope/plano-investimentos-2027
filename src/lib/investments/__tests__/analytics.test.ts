@@ -14,6 +14,7 @@ import {
   filterInvestments,
   summarizeByDimension,
   summarizeByPriority,
+  summarizePeProjects,
 } from "@/lib/investments/analytics";
 
 const SAMPLE_CSV = `PLANO DE INVESTIMENTOS | 2027,,,,,,,,,,,,,,,,,
@@ -117,5 +118,23 @@ describe("csv-parser & analytics", () => {
     expect(decodeSpreadsheetBuffer(utf8WithBom.buffer)).toBe(
       "AQUISIÇÃO DE MÁQUINAS"
     );
+  });
+
+  it("defaults isPe to false, summarizes PE totals excluding unchecked or excluded rows, and filters by PE", () => {
+    const projects = parseInvestmentsCsv(SAMPLE_CSV);
+    expect(projects.every((p) => p.isPe === false)).toBe(true);
+    expect(summarizePeProjects(projects)).toEqual({ count: 0, total: 0 });
+
+    projects[0].isPe = true;
+    projects[1].isPe = true;
+    projects[1].excludedFromTotals = true;
+
+    expect(summarizePeProjects(projects)).toEqual({ count: 1, total: 1250000 });
+    expect(
+      filterInvestments(projects, { ...DEFAULT_FILTERS, peFilter: "pe" })
+    ).toHaveLength(2);
+    expect(
+      filterInvestments(projects, { ...DEFAULT_FILTERS, peFilter: "non_pe" })
+    ).toHaveLength(1);
   });
 });

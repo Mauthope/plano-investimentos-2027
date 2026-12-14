@@ -61,6 +61,7 @@ function normalizeProjectRow(raw: Record<string, unknown>): InvestmentProject {
     notes: String(raw.notes ?? ""),
     hasMissingEstimate: Boolean(raw.has_missing_estimate),
     excludedFromTotals: Boolean(raw.excluded_from_totals),
+    isPe: Boolean(raw.is_pe),
     updatedByName: raw.updated_by_name ? String(raw.updated_by_name) : null,
     updatedAt: raw.updated_at ? String(raw.updated_at) : undefined,
   };

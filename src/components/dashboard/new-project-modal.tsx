@@ -59,6 +59,7 @@ export function NewProjectModal({
   const [forecastMonth, setForecastMonth] = useState("");
   const [estimatedRaw, setEstimatedRaw] = useState("");
   const [notes, setNotes] = useState("");
+  const [isPe, setIsPe] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -93,6 +94,7 @@ export function NewProjectModal({
       q4Value: null,
       notes: notes.trim(),
       hasMissingEstimate: estimated === 0,
+      isPe,
       updatedAt: new Date().toISOString(),
     });
     onClose();
@@ -113,7 +115,7 @@ export function NewProjectModal({
               className="font-heading font-extrabold text-lg text-[#081940]"
             >
               {portfolio === "budgeted"
-                ? "Adicionar Novo Projeto Orçado"
+                ? "Adicionar Novo Projeto Contratado"
                 : "Adicionar Novo Investimento"}
             </h2>
             {prefill?.contextLabel && (
@@ -326,6 +328,21 @@ export function NewProjectModal({
             />
           </label>
 
+          <label className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 hover:bg-indigo-50 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isPe}
+              onChange={(e) => setIsPe(e.target.checked)}
+              className="w-4 h-4 rounded accent-[#2563EB] cursor-pointer"
+            />
+            <span className="text-xs font-extrabold text-[#081940]">
+              Projeto de Investimento PE
+            </span>
+            <span className="text-[11px] font-semibold text-[#4B5D82]">
+              (marcar para somar no card Projeto de Investimento PE)
+            </span>
+          </label>
+
           {error && (
             <p className="text-xs font-bold text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
               {error}
@@ -345,7 +362,7 @@ export function NewProjectModal({
               className="glossy-pill glossy-pill-blue px-5 py-2 text-xs gap-1.5 min-h-[42px]"
             >
               <Plus className="w-4 h-4" />
-              <span>Salvar Investimento Localmente</span>
+              <span>Salvar no Supabase</span>
             </button>
           </div>
         </form>

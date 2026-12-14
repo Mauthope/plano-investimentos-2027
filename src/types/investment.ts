@@ -35,6 +35,7 @@ export interface InvestmentProject {
   notes: string;
   hasMissingEstimate?: boolean;
   excludedFromTotals?: boolean;
+  isPe?: boolean;
   updatedByName?: string | null;
   updatedAt?: string;
 }
@@ -46,6 +47,7 @@ export interface InvestmentFilters {
   category: string; // "" = todas
   status: string; // "" = todos
   launched: "all" | "sim" | "nao";
+  peFilter?: "all" | "pe" | "non_pe";
   owner: string; // "" = todos
   month: string; // "" = todos, "__SEM_MES__" = sem mês
   search: string;

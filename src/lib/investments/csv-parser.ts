@@ -35,6 +35,7 @@ export const investmentProjectSchema = z.object({
   notes: z.string().trim(),
   hasMissingEstimate: z.boolean().optional(),
   excludedFromTotals: z.boolean().optional(),
+  isPe: z.boolean().optional(),
   updatedAt: z.string().optional(),
 });
 
@@ -197,6 +198,7 @@ export function parseInvestmentsCsv(csvText: string): InvestmentProject[] {
       q4Value: parseCurrencyCell(c[16]),
       notes: (c[17] ?? "").trim(),
       hasMissingEstimate: estimatedParsed === null,
+      isPe: false,
     });
   }
 
