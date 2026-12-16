@@ -19,8 +19,9 @@ import type {
   CascadeProjectGroup,
   DashboardView,
   InvestmentPriority,
-  InvestmentProject,
   InvestmentStatus,
+  PortfolioKind,
+  PortfolioProject,
 } from "@/types/investment";
 import {
   PRIORITY_META,
@@ -38,7 +39,7 @@ import type { NewProjectPrefill } from "@/components/dashboard/new-project-modal
 import { cn } from "@/lib/utils";
 
 interface CascadeExplorerProps {
-  groups: CascadeProjectGroup[];
+  groups: CascadeProjectGroup<PortfolioProject>[];
   groupMode: CascadeGroupMode;
   onChangeGroupMode: (mode: CascadeGroupMode) => void;
   presentationMode: boolean;
@@ -49,8 +50,8 @@ interface CascadeExplorerProps {
   existingCategories?: string[];
   excludedCount: number;
   onRestoreAllExcluded: () => void;
-  onUpdateProject: (updated: InvestmentProject) => void;
-  onDeleteProject: (id: string) => void;
+  onUpdateProject: (updated: PortfolioProject) => void;
+  onDeleteProject: (project: PortfolioProject) => void;
   onOpenNewProject: (prefill?: NewProjectPrefill) => void;
 }
 
@@ -59,6 +60,22 @@ const STATUS_BADGE_STYLES: Record<InvestmentStatus, string> = {
   "Para aprovação": "bg-blue-600/12 text-blue-950 border-blue-500/35",
   "Em cotação": "bg-amber-500/15 text-amber-950 border-amber-400/50",
   "Em estudo": "bg-slate-200/80 text-slate-800 border-slate-300",
+};
+
+const PORTFOLIO_BADGES: Record<
+  PortfolioKind,
+  { label: string; title: string; className: string }
+> = {
+  investment: {
+    label: "Proposto",
+    title: "Item do card Valor Proposto de Investimento",
+    className: "bg-blue-600/12 text-blue-950 border-blue-500/35",
+  },
+  budgeted: {
+    label: "Contratado",
+    title: "Item do card Valor Contratado",
+    className: "bg-amber-500/15 text-amber-950 border-amber-400/50",
+  },
 };
 
 function NumericMoneyInput({
@@ -131,12 +148,11 @@ export function CascadeExplorer({
   onOpenNewProject,
 }: CascadeExplorerProps) {
   const effectiveReadOnly = presentationMode || !canEdit;
+  // No Card 3 os itens das duas carteiras aparecem juntos: novos projetos são criados nos Cards 1 e 2
+  const isCombinedView = activeView === "combined";
+  const canCreate = !effectiveReadOnly && !isCombinedView;
   const itemNoun =
-    activeView === "pe"
-      ? "Projeto PE"
-      : activeView === "budgeted"
-        ? "Projeto Contratado"
-        : "Investimento";
+    activeView === "budgeted" ? "Projeto Contratado" : "Investimento";
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [expandedSubgroups, setExpandedSubgroups] = useState<Set<string>>(
     new Set()
@@ -144,7 +160,7 @@ export function CascadeExplorer({
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(
     new Set()
   );
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   const toggleSet = (
     setter: React.Dispatch<React.SetStateAction<Set<string>>>,
@@ -280,7 +296,7 @@ export function CascadeExplorer({
             </button>
           )}
 
-          {!effectiveReadOnly && (
+          {canCreate && (
             <button
               type="button"
               onClick={() => onOpenNewProject()}
@@ -481,7 +497,11 @@ export function CascadeExplorer({
                           {isSubOpen && (
                             <div className="border-t border-slate-200/75 divide-y divide-slate-200/60">
                               {sub.projects.map((proj) => {
-                                const isProjOpen = expandedProjects.has(proj.id);
+                                // O mesmo código pode existir nas duas carteiras
+                                const projKey = `${proj.portfolio}:${proj.id}`;
+                                const portfolioBadge =
+                                  PORTFOLIO_BADGES[proj.portfolio];
+                                const isProjOpen = expandedProjects.has(projKey);
                                 const isExcluded = Boolean(proj.excludedFromTotals);
                                 const prioMeta = PRIORITY_META[proj.priority];
                                 const hasNotes = Boolean(proj.notes);
@@ -489,7 +509,7 @@ export function CascadeExplorer({
 
                                 return (
                                   <div
-                                    key={proj.id}
+                                    key={projKey}
                                     className={cn(
                                       "transition-colors",
                                       isExcluded
@@ -538,7 +558,7 @@ export function CascadeExplorer({
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          toggleSet(setExpandedProjects, proj.id)
+                                          toggleSet(setExpandedProjects, projKey)
                                         }
                                         aria-expanded={isProjOpen}
                                         className="flex-1 text-left pr-3.5 pl-1.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 cursor-pointer min-w-0"
@@ -560,6 +580,18 @@ export function CascadeExplorer({
                                           >
                                             {proj.id}
                                           </span>
+
+                                          {isCombinedView && (
+                                            <span
+                                              className={cn(
+                                                "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0",
+                                                portfolioBadge.className
+                                              )}
+                                              title={portfolioBadge.title}
+                                            >
+                                              {portfolioBadge.label}
+                                            </span>
+                                          )}
 
                                           <span
                                             className={cn(
@@ -776,7 +808,7 @@ export function CascadeExplorer({
                                                 Edição Direta (salvamento automático no Supabase)
                                               </span>
 
-                                              {confirmDeleteId === proj.id ? (
+                                              {confirmDeleteKey === projKey ? (
                                                 <div className="flex items-center gap-1.5">
                                                   <span className="text-[11px] font-bold text-rose-800">
                                                     Confirmar exclusão?
@@ -784,8 +816,8 @@ export function CascadeExplorer({
                                                   <button
                                                     type="button"
                                                     onClick={() => {
-                                                      onDeleteProject(proj.id);
-                                                      setConfirmDeleteId(null);
+                                                      onDeleteProject(proj);
+                                                      setConfirmDeleteKey(null);
                                                     }}
                                                     className="glossy-pill glossy-pill-red px-2.5 py-1 text-[11px] min-h-[32px]"
                                                   >
@@ -794,7 +826,7 @@ export function CascadeExplorer({
                                                   <button
                                                     type="button"
                                                     onClick={() =>
-                                                      setConfirmDeleteId(null)
+                                                      setConfirmDeleteKey(null)
                                                     }
                                                     className="glossy-pill glossy-pill-white px-2.5 py-1 text-[11px] min-h-[32px]"
                                                   >
@@ -805,7 +837,7 @@ export function CascadeExplorer({
                                                 <button
                                                   type="button"
                                                   onClick={() =>
-                                                    setConfirmDeleteId(proj.id)
+                                                    setConfirmDeleteKey(projKey)
                                                   }
                                                   className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 hover:text-rose-900 px-2 py-1 rounded-lg hover:bg-rose-50 cursor-pointer"
                                                 >
@@ -1210,7 +1242,7 @@ export function CascadeExplorer({
                                                 PE — Projeto de Investimento PE
                                               </span>
                                               <span className="text-[11px] font-semibold text-[#4B5D82]">
-                                                (quando marcado, o valor deste projeto é somado no card Projeto de Investimento PE)
+                                                (apenas informativo: não altera os totais nem a carteira do projeto)
                                               </span>
                                             </label>
                                           </div>
@@ -1221,7 +1253,7 @@ export function CascadeExplorer({
                                 );
                               })}
 
-                              {!effectiveReadOnly && (
+                              {canCreate && (
                                 <div className="px-3.5 py-2.5 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
                                   <span className="text-[11px] font-semibold text-[#4B5D82]">
                                     Adicionar novo lançamento diretamente neste grupo

@@ -22,6 +22,7 @@ import type {
   InvestmentPriority,
   InvestmentProject,
   PortfolioKind,
+  PortfolioProject,
 } from "@/types/investment";
 import {
   buildCascadeTree,
@@ -33,9 +34,9 @@ import {
   summarizeByDimension,
   summarizeByMonth,
   summarizeByPriority,
+  tagPortfolio,
 } from "@/lib/investments/analytics";
 import {
-  buildBackupPayload,
   decodeSpreadsheetBuffer,
   parseBackupJson,
   parseInvestmentsCsv,
@@ -80,29 +81,20 @@ export function DashboardClient({
     initialBudgetedProjects
   );
 
-  // Carteiras mutuamente exclusivas (sem dupla contagem entre Card 1, Card 2 e Card 3)
-  const investmentNonPeProjects = useMemo(
-    () => investmentProjects.filter((p) => !p.isPe),
-    [investmentProjects]
-  );
-  const budgetedNonPeProjects = useMemo(
-    () => budgetedProjects.filter((p) => !p.isPe),
-    [budgetedProjects]
-  );
-  const peProjects = useMemo(
-    () => [
-      ...investmentProjects.filter((p) => Boolean(p.isPe)),
-      ...budgetedProjects.filter((p) => Boolean(p.isPe)),
-    ],
-    [investmentProjects, budgetedProjects]
-  );
-
-  const projects =
-    activeView === "budgeted"
-      ? budgetedNonPeProjects
-      : activeView === "pe"
-        ? peProjects
-        : investmentNonPeProjects;
+  // Card 1 = Proposto, Card 2 = Contratado, Card 3 = os mesmos itens dos dois cards juntos.
+  // Cada item leva a carteira de origem para que a edição seja gravada nela.
+  const projects = useMemo<PortfolioProject[]>(() => {
+    if (activeView === "investment") {
+      return tagPortfolio(investmentProjects, "investment");
+    }
+    if (activeView === "budgeted") {
+      return tagPortfolio(budgetedProjects, "budgeted");
+    }
+    return [
+      ...tagPortfolio(investmentProjects, "investment"),
+      ...tagPortfolio(budgetedProjects, "budgeted"),
+    ];
+  }, [activeView, investmentProjects, budgetedProjects]);
 
   const setPortfolioProjects = (
     target: PortfolioKind,
@@ -115,14 +107,6 @@ export function DashboardClient({
     } else {
       setInvestmentProjects(updater);
     }
-  };
-
-  const resolveProjectPortfolio = (id: string): PortfolioKind => {
-    if (activeView === "investment") return "investment";
-    if (activeView === "budgeted") return "budgeted";
-    return budgetedProjects.some((p) => p.id === id)
-      ? "budgeted"
-      : "investment";
   };
 
   const handleSelectView = (next: DashboardView) => {
@@ -212,27 +196,15 @@ export function DashboardClient({
   };
 
   const handleExportBackup = async () => {
-    const view = activeView;
+    if (activeView === "combined") {
+      showToast(
+        "error",
+        "Abra o card Valor Proposto ou Valor Contratado para baixar o backup da carteira."
+      );
+      return;
+    }
+    const targetPortfolio: PortfolioKind = activeView;
     try {
-      if (view === "pe") {
-        const payload = buildBackupPayload(peProjects, "budgeted");
-        const blob = new Blob([JSON.stringify(payload, null, 2)], {
-          type: "application/json;charset=utf-8",
-        });
-        const fileName = `backup-pe-2027-${new Date().toISOString().slice(0, 10)}.json`;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        showToast("success", "Backup JSON dos projetos PE baixado.");
-        return;
-      }
-
-      const targetPortfolio: PortfolioKind = view;
       const res = await fetch(`/api/backup?portfolio=${targetPortfolio}`, {
         cache: "no-store",
       });
@@ -266,33 +238,32 @@ export function DashboardClient({
 
   const handleImportFile = async (file: File) => {
     if (!canEdit) return;
-    const view = activeView;
-    const targetPortfolio: PortfolioKind =
-      view === "investment" ? "investment" : "budgeted";
+    if (activeView === "combined") {
+      showToast(
+        "error",
+        "Abra o card Valor Proposto ou Valor Contratado para importar na carteira correta."
+      );
+      return;
+    }
+    const targetPortfolio: PortfolioKind = activeView;
     setSyncing(true);
     try {
       const text = decodeSpreadsheetBuffer(await file.arrayBuffer());
       const isCsv = file.name.toLowerCase().endsWith(".csv");
-      const rawImported = isCsv
+      const imported = isCsv
         ? parseInvestmentsCsv(text)
         : parseBackupJson(text);
 
-      if (rawImported.length === 0) {
+      if (imported.length === 0) {
         throw new Error("Nenhum projeto válido encontrado no arquivo.");
       }
-
-      const imported =
-        view === "pe"
-          ? rawImported.map((p) => ({ ...p, isPe: true }))
-          : rawImported;
-      const importMode = view === "pe" ? "merge" : "replace";
 
       const res = await fetch("/api/investments/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           portfolio: targetPortfolio,
-          mode: importMode,
+          mode: "replace",
           source: isCsv ? "csv" : "json",
           projects: imported,
         }),
@@ -305,25 +276,13 @@ export function DashboardClient({
         throw new Error(json.error || "Falha ao importar no Supabase.");
       }
 
-      if (importMode === "merge") {
-        setPortfolioProjects(targetPortfolio, (prev) => {
-          const map = new Map(prev.map((p) => [p.id, p]));
-          for (const item of json.projects!) {
-            map.set(item.id, item);
-          }
-          return Array.from(map.values());
-        });
-      } else {
-        setPortfolioProjects(targetPortfolio, json.projects);
-      }
+      setPortfolioProjects(targetPortfolio, json.projects);
       setLastSyncedAt(new Date().toISOString());
       setFilters(DEFAULT_FILTERS);
       const portfolioLabel =
-        view === "pe"
-          ? "Projeto de Investimento PE"
-          : view === "budgeted"
-            ? "Valor Contratado"
-            : "Valor Proposto de Investimento";
+        targetPortfolio === "budgeted"
+          ? "Valor Contratado"
+          : "Valor Proposto de Investimento";
       if (isCsv && text.includes("\uFFFD")) {
         showToast(
           "error",
@@ -347,9 +306,11 @@ export function DashboardClient({
     }
   };
 
-  const handleUpdateProject = async (updated: InvestmentProject) => {
+  const handleUpdateProject = async ({
+    portfolio: targetPortfolio,
+    ...updated
+  }: PortfolioProject) => {
     if (!canEdit) return;
-    const targetPortfolio = resolveProjectPortfolio(updated.id);
     const snapshot =
       targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
     const previousItem = snapshot.find((p) => p.id === updated.id);
@@ -393,8 +354,8 @@ export function DashboardClient({
         showToast(
           "success",
           updated.isPe
-            ? `Projeto ${updated.id} movido para Projeto de Investimento PE.`
-            : `Projeto ${updated.id} retornou para ${targetPortfolio === "budgeted" ? "Valor Contratado" : "Valor Proposto de Investimento"}.`
+            ? `Projeto ${updated.id} marcado como PE.`
+            : `Projeto ${updated.id} desmarcado como PE.`
         );
       }
     } catch (err) {
@@ -408,9 +369,11 @@ export function DashboardClient({
     }
   };
 
-  const handleDeleteProject = async (id: string) => {
+  const handleDeleteProject = async ({
+    id,
+    portfolio: targetPortfolio,
+  }: PortfolioProject) => {
     if (!canEdit) return;
-    const targetPortfolio = resolveProjectPortfolio(id);
     const snapshot =
       targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
     setPortfolioProjects(targetPortfolio, (prev) =>
@@ -441,9 +404,8 @@ export function DashboardClient({
   };
 
   const handleCreateProject = async (project: InvestmentProject) => {
-    if (!canEdit) return;
-    const targetPortfolio: PortfolioKind =
-      activeView === "investment" ? "investment" : "budgeted";
+    if (!canEdit || activeView === "combined") return;
+    const targetPortfolio: PortfolioKind = activeView;
     const snapshot =
       targetPortfolio === "budgeted" ? budgetedProjects : investmentProjects;
     const exists = snapshot.some((p) => p.id === project.id);
@@ -489,9 +451,8 @@ export function DashboardClient({
 
   const handleRestoreAllExcluded = async () => {
     if (!canEdit) return;
-    const view = activeView;
     const targets: PortfolioKind[] =
-      view === "pe" ? ["investment", "budgeted"] : [view];
+      activeView === "combined" ? ["investment", "budgeted"] : [activeView];
     const snapInv = investmentProjects;
     const snapBud = budgetedProjects;
 
@@ -594,27 +555,27 @@ export function DashboardClient({
 
   const totalInvestmentAll = useMemo(
     () =>
-      investmentNonPeProjects.reduce(
+      investmentProjects.reduce(
         (acc, p) => acc + getEffectiveEstimatedValue(p),
         0
       ),
-    [investmentNonPeProjects]
+    [investmentProjects]
   );
   const investmentActiveCount = useMemo(
-    () => investmentNonPeProjects.filter((p) => !p.excludedFromTotals).length,
-    [investmentNonPeProjects]
+    () => investmentProjects.filter((p) => !p.excludedFromTotals).length,
+    [investmentProjects]
   );
   const totalBudgetedAll = useMemo(
     () =>
-      budgetedNonPeProjects.reduce(
+      budgetedProjects.reduce(
         (acc, p) => acc + getEffectiveEstimatedValue(p),
         0
       ),
-    [budgetedNonPeProjects]
+    [budgetedProjects]
   );
   const budgetedActiveCount = useMemo(
-    () => budgetedNonPeProjects.filter((p) => !p.excludedFromTotals).length,
-    [budgetedNonPeProjects]
+    () => budgetedProjects.filter((p) => !p.excludedFromTotals).length,
+    [budgetedProjects]
   );
   const totalFilteredEstimated = useMemo(
     () =>
@@ -650,7 +611,7 @@ export function DashboardClient({
     () => filteredProjects.filter((p) => p.excludedFromTotals).length,
     [filteredProjects]
   );
-  // Card 3: soma dos totais do Card 1 (Proposto) e do Card 2 (Contratado), sem PE e sem filtros
+  // Card 3: soma dos totais do Card 1 (Proposto) e do Card 2 (Contratado), sem filtros
   const totalProposedPlusContracted = totalInvestmentAll + totalBudgetedAll;
   const proposedPlusContractedCount =
     investmentActiveCount + budgetedActiveCount;
@@ -674,13 +635,13 @@ export function DashboardClient({
         forApproval,
       };
     };
-    const proposed = summarize(investmentNonPeProjects);
-    const contracted = summarize(budgetedNonPeProjects);
+    const proposed = summarize(investmentProjects);
+    const contracted = summarize(budgetedProjects);
     return {
       approved: proposed.approved + contracted.approved,
       forApproval: proposed.forApproval + contracted.forApproval,
     };
-  }, [investmentNonPeProjects, budgetedNonPeProjects]);
+  }, [investmentProjects, budgetedProjects]);
 
   const allKnownOptions = useMemo(() => {
     const merged = [...investmentProjects, ...budgetedProjects];
@@ -816,7 +777,7 @@ export function DashboardClient({
               }}
               subtitle={
                 activeView === "investment"
-                  ? `Plano proposto (sem PE): ${formatCurrency(totalInvestmentAll)}`
+                  ? `Plano proposto: ${formatCurrency(totalInvestmentAll)}`
                   : "Clique para abrir valor proposto"
               }
             />
@@ -850,7 +811,7 @@ export function DashboardClient({
               }}
               subtitle={
                 activeView === "budgeted"
-                  ? `Total contratado (sem PE): ${formatCurrency(totalBudgetedAll)}`
+                  ? `Total contratado: ${formatCurrency(totalBudgetedAll)}`
                   : "Clique para acessar valor contratado"
               }
             />
@@ -860,10 +821,10 @@ export function DashboardClient({
               value={formatCurrency(totalProposedPlusContracted)}
               icon={BookmarkCheck}
               accentColor="violet"
-              onClick={() => handleSelectView("pe")}
-              isActive={activeView === "pe"}
+              onClick={() => handleSelectView("combined")}
+              isActive={activeView === "combined"}
               actionHint={
-                activeView === "pe" ? "Em exibição" : "Clique para abrir"
+                activeView === "combined" ? "Em exibição" : "Clique para abrir"
               }
               badge={{
                 label: `${proposedPlusContractedCount} projetos`,
@@ -875,7 +836,7 @@ export function DashboardClient({
             <MetricCard
               title="Decisão & Aprovações"
               value={
-                activeView === "pe"
+                activeView === "combined"
                   ? formatCurrency(combinedApproval.approved)
                   : totalFilteredApproved > 0
                     ? formatCurrency(totalFilteredApproved)
@@ -885,14 +846,14 @@ export function DashboardClient({
               accentColor="emerald"
               badge={{
                 label: `Para aprovação: ${formatCompactCurrency(
-                  activeView === "pe"
+                  activeView === "combined"
                     ? combinedApproval.forApproval
                     : forApprovalSum
                 )}`,
                 sentiment: "neutral",
               }}
               subtitle={
-                activeView === "pe"
+                activeView === "combined"
                   ? "Aprovados de Proposto + Contratado"
                   : totalFilteredApproved > 0
                     ? "Soma dos valores aprovados preenchidos"
@@ -908,21 +869,21 @@ export function DashboardClient({
               </div>
               <div className="space-y-2">
                 <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-[#081940]">
-                  {activeView === "pe"
-                    ? "Nenhum projeto marcado como PE ainda"
+                  {activeView === "combined"
+                    ? "Nenhum projeto proposto ou contratado ainda"
                     : activeView === "budgeted"
                       ? "Nenhum projeto contratado cadastrado ainda"
                       : "Nenhum investimento cadastrado no banco"}
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#4B5D82] leading-relaxed">
-                  {activeView === "pe"
-                    ? "Marque o checkbox PE dentro de qualquer projeto em Valor Proposto ou Valor Contratado — ou cadastre um novo projeto PE diretamente abaixo."
+                  {activeView === "combined"
+                    ? "Este card reúne os itens de Valor Proposto e Valor Contratado. Abra um dos dois para cadastrar ou importar projetos."
                     : activeView === "budgeted"
                       ? "Esta carteira é independente do Valor Proposto de Investimento. Cadastre projetos manualmente ou importe a planilha CSV / Backup JSON para popular os valores contratados."
                       : "Importe a planilha CSV ou um Backup JSON para popular o banco online do Supabase."}
                 </p>
               </div>
-              {canEdit && (
+              {canEdit && activeView !== "combined" && (
                 <div className="flex flex-wrap items-center justify-center gap-3">
                   <button
                     type="button"
@@ -934,11 +895,9 @@ export function DashboardClient({
                   >
                     <Plus className="w-4 h-4" />
                     <span>
-                      {activeView === "pe"
-                        ? "Cadastrar Projeto PE"
-                        : activeView === "budgeted"
-                          ? "Cadastrar Projeto Contratado"
-                          : "Cadastrar Investimento"}
+                      {activeView === "budgeted"
+                        ? "Cadastrar Projeto Contratado"
+                        : "Cadastrar Investimento"}
                     </span>
                   </button>
                   <button
@@ -976,11 +935,11 @@ export function DashboardClient({
                 onUpdateProject={(updated) => {
                   void handleUpdateProject(updated);
                 }}
-                onDeleteProject={(id) => {
-                  void handleDeleteProject(id);
+                onDeleteProject={(project) => {
+                  void handleDeleteProject(project);
                 }}
                 onOpenNewProject={(prefill) => {
-                  if (!canEdit) return;
+                  if (!canEdit || activeView === "combined") return;
                   if (prefill) {
                     setNewModalPrefill(prefill);
                   } else {
@@ -1041,9 +1000,9 @@ export function DashboardClient({
 
       <AppFooter />
 
-      {newModalOpen && canEdit && (
+      {newModalOpen && canEdit && activeView !== "combined" && (
         <NewProjectModal
-          activeView={activeView}
+          portfolio={activeView}
           existingFactories={allKnownOptions.factories}
           existingAreas={allKnownOptions.areas}
           existingCategories={allKnownOptions.categories}

@@ -3,10 +3,10 @@
 import React, { useState } from "react";
 import { Plus, X } from "lucide-react";
 import type {
-  DashboardView,
   InvestmentPriority,
   InvestmentProject,
   InvestmentStatus,
+  PortfolioKind,
 } from "@/types/investment";
 import { MONTHS_ORDER, normalizeAreaLabel } from "@/lib/formatters";
 import { PRIORITY_META, STATUS_ORDER } from "@/lib/investments/analytics";
@@ -21,7 +21,7 @@ export interface NewProjectPrefill {
 }
 
 interface NewProjectModalProps {
-  activeView?: DashboardView;
+  portfolio: PortfolioKind;
   existingFactories: string[];
   existingAreas: string[];
   existingCategories: string[];
@@ -32,7 +32,7 @@ interface NewProjectModalProps {
 }
 
 export function NewProjectModal({
-  activeView = "investment",
+  portfolio,
   existingFactories,
   existingAreas,
   existingCategories,
@@ -59,7 +59,7 @@ export function NewProjectModal({
   const [forecastMonth, setForecastMonth] = useState("");
   const [estimatedRaw, setEstimatedRaw] = useState("");
   const [notes, setNotes] = useState("");
-  const [isPe, setIsPe] = useState(activeView === "pe");
+  const [isPe, setIsPe] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -114,11 +114,9 @@ export function NewProjectModal({
               id="new-project-title"
               className="font-heading font-extrabold text-lg text-[#081940]"
             >
-              {activeView === "pe"
-                ? "Adicionar Novo Projeto PE"
-                : activeView === "budgeted"
-                  ? "Adicionar Novo Projeto Contratado"
-                  : "Adicionar Novo Investimento"}
+              {portfolio === "budgeted"
+                ? "Adicionar Novo Projeto Contratado"
+                : "Adicionar Novo Investimento"}
             </h2>
             {prefill?.contextLabel && (
               <span className="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600/12 text-[#1D4ED8] border border-blue-500/30">
@@ -341,7 +339,7 @@ export function NewProjectModal({
               Projeto de Investimento PE
             </span>
             <span className="text-[11px] font-semibold text-[#4B5D82]">
-              (marcar para somar no card Projeto de Investimento PE)
+              (apenas informativo: não altera os totais nem a carteira)
             </span>
           </label>
 

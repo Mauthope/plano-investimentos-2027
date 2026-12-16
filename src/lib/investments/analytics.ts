@@ -5,6 +5,8 @@ import {
   InvestmentFilters,
   InvestmentPriority,
   InvestmentProject,
+  PortfolioKind,
+  PortfolioProject,
   PriorityMeta,
   PrioritySummary,
 } from "@/types/investment";
@@ -75,10 +77,18 @@ export const DEFAULT_FILTERS: InvestmentFilters = {
   search: "",
 };
 
-export function filterInvestments(
+/** Identifica em cada projeto a carteira (Proposto ou Contratado) a que ele pertence. */
+export function tagPortfolio(
   projects: InvestmentProject[],
+  portfolio: PortfolioKind
+): PortfolioProject[] {
+  return projects.map((p) => ({ ...p, portfolio }));
+}
+
+export function filterInvestments<T extends InvestmentProject>(
+  projects: T[],
   filters: InvestmentFilters
-): InvestmentProject[] {
+): T[] {
   const searchLower = filters.search.trim().toLowerCase();
 
   return projects.filter((p) => {
@@ -260,15 +270,15 @@ export function summarizeByMonth(
   return buckets;
 }
 
-export function buildCascadeTree(
-  projects: InvestmentProject[],
+export function buildCascadeTree<T extends InvestmentProject>(
+  projects: T[],
   mode: CascadeGroupMode
-): CascadeProjectGroup[] {
+): CascadeProjectGroup<T>[] {
   const grandTotal = projects.reduce(
     (acc, p) => acc + getEffectiveEstimatedValue(p),
     0
   );
-  const topMap = new Map<string, { label: string; sortOrder: number; items: InvestmentProject[] }>();
+  const topMap = new Map<string, { label: string; sortOrder: number; items: T[] }>();
 
   for (const p of projects) {
     let key: string;
@@ -317,7 +327,7 @@ export function buildCascadeTree(
       0
     );
 
-    const subMap = new Map<string, InvestmentProject[]>();
+    const subMap = new Map<string, T[]>();
     for (const p of topGroup.items) {
       const subKey =
         mode === "factory_area" ? p.areaNormalized : p.factory;

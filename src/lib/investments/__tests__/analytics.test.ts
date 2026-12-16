@@ -15,6 +15,7 @@ import {
   summarizeByDimension,
   summarizeByPriority,
   summarizePeProjects,
+  tagPortfolio,
 } from "@/lib/investments/analytics";
 
 const SAMPLE_CSV = `PLANO DE INVESTIMENTOS | 2027,,,,,,,,,,,,,,,,,
@@ -136,5 +137,37 @@ describe("csv-parser & analytics", () => {
     expect(
       filterInvestments(projects, { ...DEFAULT_FILTERS, peFilter: "non_pe" })
     ).toHaveLength(1);
+  });
+
+  it("merges Proposto + Contratado in one cascade, keeping PE items and the source portfolio of each item", () => {
+    const investment = parseInvestmentsCsv(SAMPLE_CSV);
+    const budgeted = parseInvestmentsCsv(SAMPLE_CSV).slice(0, 2);
+    investment[0].isPe = true;
+    budgeted[0].title = "AUTOMAÇÃO LINHA 1 CONTRATADA";
+    budgeted[1].excludedFromTotals = true;
+
+    const combined = [
+      ...tagPortfolio(investment, "investment"),
+      ...tagPortfolio(budgeted, "budgeted"),
+    ];
+    const tree = buildCascadeTree(
+      filterInvestments(combined, DEFAULT_FILTERS),
+      "priority_factory"
+    );
+
+    // 1.250.000 (Proposto, PE) + 1.250.000 (Contratado) em P1; 450.000 (Proposto) em P3
+    expect(tree.map((g) => [g.key, g.count, g.estimatedTotal])).toEqual([
+      ["P1", 2, 2500000],
+      ["P3", 3, 450000],
+    ]);
+
+    // Mesmo código nas duas carteiras: cada item mantém a sua origem
+    const sameCode = tree[0].subgroups
+      .flatMap((s) => s.projects)
+      .filter((p) => p.id === "CAP-001");
+    expect(sameCode.map((p) => [p.portfolio, p.title])).toEqual([
+      ["investment", "AUTOMAÇÃO LINHA 1"],
+      ["budgeted", "AUTOMAÇÃO LINHA 1 CONTRATADA"],
+    ]);
   });
 });

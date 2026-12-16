@@ -2,7 +2,8 @@ export type InvestmentPriority = 1 | 2 | 3;
 
 export type PortfolioKind = "investment" | "budgeted";
 
-export type DashboardView = "investment" | "budgeted" | "pe";
+/** "combined" = Card 3: itens do Proposto e do Contratado na mesma lista. */
+export type DashboardView = PortfolioKind | "combined";
 
 export type InvestmentStatus =
   | "Em estudo"
@@ -37,10 +38,16 @@ export interface InvestmentProject {
   notes: string;
   hasMissingEstimate?: boolean;
   excludedFromTotals?: boolean;
+  /** Apenas informativo: não altera totais nem a carteira do projeto. */
   isPe?: boolean;
   updatedByName?: string | null;
   updatedAt?: string;
 }
+
+/** Projeto com a carteira de origem, que define onde cada edição é gravada. */
+export type PortfolioProject = InvestmentProject & {
+  portfolio: PortfolioKind;
+};
 
 export interface InvestmentFilters {
   priorities: InvestmentPriority[]; // vazio = todas
@@ -89,7 +96,9 @@ export interface BucketSummary {
   studyCount: number;
 }
 
-export interface CascadeProjectGroup {
+export interface CascadeProjectGroup<
+  T extends InvestmentProject = InvestmentProject,
+> {
   id: string;
   key: string;
   label: string;
@@ -111,7 +120,7 @@ export interface CascadeProjectGroup {
     estimatedTotal: number;
     approvedTotal: number;
     sharePct: number;
-    projects: InvestmentProject[];
+    projects: T[];
   }>;
 }
 

@@ -68,15 +68,15 @@ export function PrioritySelectorBar({
                   "inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border",
                   activeView === "budgeted"
                     ? "bg-amber-500/12 text-amber-900 border-amber-400/45"
-                    : activeView === "pe"
+                    : activeView === "combined"
                       ? "bg-indigo-600/12 text-indigo-950 border-indigo-400/45"
                       : "bg-blue-600/10 text-blue-950 border-blue-400/35"
                 )}
               >
                 {activeView === "budgeted"
                   ? "Carteira: Valor Contratado"
-                  : activeView === "pe"
-                    ? "Carteira: Projeto de Investimento PE"
+                  : activeView === "combined"
+                    ? "Carteira: Total Proposto + Contratado"
                     : "Carteira: Valor Proposto de Investimento"}
               </span>
             </div>
