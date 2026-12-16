@@ -12,6 +12,8 @@ import {
   buildCascadeTree,
   DEFAULT_FILTERS,
   filterInvestments,
+  getEffectiveApprovedValue,
+  getEffectiveEstimatedValue,
   summarizeByDimension,
   summarizeByPriority,
   summarizePeProjects,
@@ -139,7 +141,7 @@ describe("csv-parser & analytics", () => {
     ).toHaveLength(1);
   });
 
-  it("merges Proposto + Contratado in one cascade, keeping PE items and the source portfolio of each item", () => {
+  it("merges Proposto + Contratado in one cascade, listing PE items without adding their value and keeping each source portfolio", () => {
     const investment = parseInvestmentsCsv(SAMPLE_CSV);
     const budgeted = parseInvestmentsCsv(SAMPLE_CSV).slice(0, 2);
     investment[0].isPe = true;
@@ -155,9 +157,10 @@ describe("csv-parser & analytics", () => {
       "priority_factory"
     );
 
-    // 1.250.000 (Proposto, PE) + 1.250.000 (Contratado) em P1; 450.000 (Proposto) em P3
+    // P1: o PE do Proposto aparece na lista mas não soma, fica só 1.250.000 do Contratado
+    // P3: 450.000 do Proposto; o do Contratado está fora dos totais
     expect(tree.map((g) => [g.key, g.count, g.estimatedTotal])).toEqual([
-      ["P1", 2, 2500000],
+      ["P1", 2, 1250000],
       ["P3", 3, 450000],
     ]);
 
@@ -169,5 +172,21 @@ describe("csv-parser & analytics", () => {
       ["investment", "AUTOMAÇÃO LINHA 1"],
       ["budgeted", "AUTOMAÇÃO LINHA 1 CONTRATADA"],
     ]);
+  });
+
+  it("keeps PE projects out of estimated and approved totals until they are unmarked", () => {
+    const [project] = parseInvestmentsCsv(SAMPLE_CSV);
+    project.approvedValue = 900000;
+    expect(getEffectiveEstimatedValue(project)).toBe(1250000);
+    expect(getEffectiveApprovedValue(project)).toBe(900000);
+
+    const pe = { ...project, isPe: true };
+    expect(getEffectiveEstimatedValue(pe)).toBe(0);
+    expect(getEffectiveApprovedValue(pe)).toBe(0);
+    expect(summarizeByPriority([project, pe])[0]).toMatchObject({
+      count: 2,
+      estimatedTotal: 1250000,
+      approvedTotal: 900000,
+    });
   });
 });

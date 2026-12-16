@@ -26,6 +26,7 @@ import type {
 } from "@/types/investment";
 import {
   buildCascadeTree,
+  countsInTotals,
   DEFAULT_FILTERS,
   extractFilterOptions,
   filterInvestments,
@@ -354,8 +355,8 @@ export function DashboardClient({
         showToast(
           "success",
           updated.isPe
-            ? `Projeto ${updated.id} marcado como PE.`
-            : `Projeto ${updated.id} desmarcado como PE.`
+            ? `Projeto ${updated.id} marcado como PE: o valor não entra nos totais.`
+            : `Projeto ${updated.id} desmarcado como PE: o valor volta a somar nos totais.`
         );
       }
     } catch (err) {
@@ -562,7 +563,7 @@ export function DashboardClient({
     [investmentProjects]
   );
   const investmentActiveCount = useMemo(
-    () => investmentProjects.filter((p) => !p.excludedFromTotals).length,
+    () => investmentProjects.filter(countsInTotals).length,
     [investmentProjects]
   );
   const totalBudgetedAll = useMemo(
@@ -574,7 +575,7 @@ export function DashboardClient({
     [budgetedProjects]
   );
   const budgetedActiveCount = useMemo(
-    () => budgetedProjects.filter((p) => !p.excludedFromTotals).length,
+    () => budgetedProjects.filter(countsInTotals).length,
     [budgetedProjects]
   );
   const totalFilteredEstimated = useMemo(

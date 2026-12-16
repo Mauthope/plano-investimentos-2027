@@ -128,12 +128,17 @@ export function filterInvestments<T extends InvestmentProject>(
   });
 }
 
+/** Itens marcados "fora dos totais" e projetos PE aparecem na lista, mas não somam. */
+export function countsInTotals(p: InvestmentProject): boolean {
+  return !p.excludedFromTotals && !p.isPe;
+}
+
 export function getEffectiveEstimatedValue(p: InvestmentProject): number {
-  return p.excludedFromTotals ? 0 : p.estimatedValue;
+  return countsInTotals(p) ? p.estimatedValue : 0;
 }
 
 export function getEffectiveApprovedValue(p: InvestmentProject): number {
-  return p.excludedFromTotals ? 0 : (p.approvedValue ?? 0);
+  return countsInTotals(p) ? (p.approvedValue ?? 0) : 0;
 }
 
 /** Consolida quantidade e valor efetivo dos projetos marcados com checkbox PE. */

@@ -38,7 +38,7 @@ export interface InvestmentProject {
   notes: string;
   hasMissingEstimate?: boolean;
   excludedFromTotals?: boolean;
-  /** Apenas informativo: não altera totais nem a carteira do projeto. */
+  /** Projeto PE: continua na lista da sua carteira, mas o valor não entra em nenhum total. */
   isPe?: boolean;
   updatedByName?: string | null;
   updatedAt?: string;

@@ -339,7 +339,7 @@ export function NewProjectModal({
               Projeto de Investimento PE
             </span>
             <span className="text-[11px] font-semibold text-[#4B5D82]">
-              (apenas informativo: não altera os totais nem a carteira)
+              (quando marcado, o valor não entra nos totais)
             </span>
           </label>
 

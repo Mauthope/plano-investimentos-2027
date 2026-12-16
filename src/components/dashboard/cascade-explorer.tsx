@@ -607,9 +607,9 @@ export function CascadeExplorer({
                                           {proj.isPe && (
                                             <span
                                               className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-600/15 text-indigo-900 border border-indigo-400/50 shrink-0"
-                                              title="Projeto de Investimento PE"
+                                              title="Projeto de Investimento PE: o valor não entra nos totais"
                                             >
-                                              PE
+                                              PE • não soma
                                             </span>
                                           )}
 
@@ -1242,7 +1242,7 @@ export function CascadeExplorer({
                                                 PE — Projeto de Investimento PE
                                               </span>
                                               <span className="text-[11px] font-semibold text-[#4B5D82]">
-                                                (apenas informativo: não altera os totais nem a carteira do projeto)
+                                                (quando marcado, o projeto continua na lista, mas o valor não entra nos totais)
                                               </span>
                                             </label>
                                           </div>
