@@ -33,7 +33,6 @@ import {
   summarizeByDimension,
   summarizeByMonth,
   summarizeByPriority,
-  summarizePeProjects,
 } from "@/lib/investments/analytics";
 import {
   buildBackupPayload,
@@ -651,16 +650,37 @@ export function DashboardClient({
     () => filteredProjects.filter((p) => p.excludedFromTotals).length,
     [filteredProjects]
   );
-  const peInvestmentAll = useMemo(
-    () => summarizePeProjects(investmentProjects),
-    [investmentProjects]
-  );
-  const peBudgetedAll = useMemo(
-    () => summarizePeProjects(budgetedProjects),
-    [budgetedProjects]
-  );
-  const peCombinedTotal = peInvestmentAll.total + peBudgetedAll.total;
-  const peCombinedCount = peInvestmentAll.count + peBudgetedAll.count;
+  // Card 3: soma dos totais do Card 1 (Proposto) e do Card 2 (Contratado), sem PE e sem filtros
+  const totalProposedPlusContracted = totalInvestmentAll + totalBudgetedAll;
+  const proposedPlusContractedCount =
+    investmentActiveCount + budgetedActiveCount;
+
+  // Card 4 com o Card 3 selecionado: aprovados do Proposto + aprovados do Contratado,
+  // cada carteira pela mesma regra usada quando o card dela está selecionado
+  const combinedApproval = useMemo(() => {
+    const summarize = (list: InvestmentProject[]) => {
+      const filledApproved = list.reduce(
+        (acc, p) => acc + getEffectiveApprovedValue(p),
+        0
+      );
+      const statusApproved = list
+        .filter((p) => p.status === "Aprovado")
+        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0);
+      const forApproval = list
+        .filter((p) => p.status === "Para aprovação")
+        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0);
+      return {
+        approved: filledApproved > 0 ? filledApproved : statusApproved,
+        forApproval,
+      };
+    };
+    const proposed = summarize(investmentNonPeProjects);
+    const contracted = summarize(budgetedNonPeProjects);
+    return {
+      approved: proposed.approved + contracted.approved,
+      forApproval: proposed.forApproval + contracted.forApproval,
+    };
+  }, [investmentNonPeProjects, budgetedNonPeProjects]);
 
   const allKnownOptions = useMemo(() => {
     const merged = [...investmentProjects, ...budgetedProjects];
@@ -766,7 +786,7 @@ export function DashboardClient({
             }
           />
 
-          {/* 2. KPIs Consolidados (Cards 1, 2 e 3 alternam Proposto × Contratado × PE sem dupla contagem) */}
+          {/* 2. KPIs Consolidados (Card 3 = Card 1 + Card 2; ao selecionar o Card 3, o Card 4 soma os aprovados de ambos) */}
           <section
             aria-label="Indicadores Consolidados"
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
@@ -836,10 +856,8 @@ export function DashboardClient({
             />
 
             <MetricCard
-              title="Projeto de Investimento PE"
-              value={formatCurrency(
-                activeView === "pe" ? totalFilteredEstimated : peCombinedTotal
-              )}
+              title="Total Proposto + Contratado"
+              value={formatCurrency(totalProposedPlusContracted)}
               icon={BookmarkCheck}
               accentColor="violet"
               onClick={() => handleSelectView("pe")}
@@ -848,38 +866,37 @@ export function DashboardClient({
                 activeView === "pe" ? "Em exibição" : "Clique para abrir"
               }
               badge={{
-                label:
-                  activeView === "pe"
-                    ? peCombinedTotal > 0
-                      ? `${peCombinedCount} proj. PE (${formatPercent(totalFilteredEstimated, peCombinedTotal)})`
-                      : "0 proj. PE"
-                    : `${peCombinedCount} proj. PE`,
-                sentiment: peCombinedCount > 0 ? "info" : "neutral",
+                label: `${proposedPlusContractedCount} projetos`,
+                sentiment: proposedPlusContractedCount > 0 ? "info" : "neutral",
               }}
-              subtitle={
-                activeView === "pe"
-                  ? `Proposto PE: ${formatCompactCurrency(peInvestmentAll.total)} • Contratado PE: ${formatCompactCurrency(peBudgetedAll.total)}`
-                  : `Total PE geral: ${formatCurrency(peCombinedTotal)}`
-              }
+              subtitle={`Proposto: ${formatCompactCurrency(totalInvestmentAll)} • Contratado: ${formatCompactCurrency(totalBudgetedAll)}`}
             />
 
             <MetricCard
               title="Decisão & Aprovações"
               value={
-                totalFilteredApproved > 0
-                  ? formatCurrency(totalFilteredApproved)
-                  : formatCurrency(approvedStatusSum)
+                activeView === "pe"
+                  ? formatCurrency(combinedApproval.approved)
+                  : totalFilteredApproved > 0
+                    ? formatCurrency(totalFilteredApproved)
+                    : formatCurrency(approvedStatusSum)
               }
               icon={FolderCheck}
               accentColor="emerald"
               badge={{
-                label: `Para aprovação: ${formatCompactCurrency(forApprovalSum)}`,
+                label: `Para aprovação: ${formatCompactCurrency(
+                  activeView === "pe"
+                    ? combinedApproval.forApproval
+                    : forApprovalSum
+                )}`,
                 sentiment: "neutral",
               }}
               subtitle={
-                totalFilteredApproved > 0
-                  ? "Soma dos valores aprovados preenchidos"
-                  : `Já marcados como Aprovado: ${formatCompactCurrency(approvedStatusSum)}`
+                activeView === "pe"
+                  ? "Aprovados de Proposto + Contratado"
+                  : totalFilteredApproved > 0
+                    ? "Soma dos valores aprovados preenchidos"
+                    : `Já marcados como Aprovado: ${formatCompactCurrency(approvedStatusSum)}`
               }
             />
           </section>
