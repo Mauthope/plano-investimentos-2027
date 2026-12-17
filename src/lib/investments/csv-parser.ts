@@ -23,7 +23,14 @@ export const investmentProjectSchema = z.object({
     if (n === 4 || n === 5) return 3;
     return val;
   }, z.union([z.literal(1), z.literal(2), z.literal(3)])),
-  status: z.enum(["Em estudo", "Em cotação", "Para aprovação", "Aprovado"]),
+  status: z.enum([
+    "Em estudo",
+    "Em cotação",
+    "Para aprovação",
+    "Aprovado",
+    "Em andamento",
+    "Concluído",
+  ]),
   owner: z.string().trim(),
   forecastMonth: z.string().trim(),
   estimatedValue: z.number().finite().nonnegative(),
@@ -134,6 +141,8 @@ function detectSeparator(text: string): "," | ";" {
 function normalizeStatus(raw: string | undefined): InvestmentStatus {
   const s = (raw ?? "").trim().toLowerCase();
   if (s === "aprovado") return "Aprovado";
+  if (s.includes("conclu")) return "Concluído";
+  if (s.includes("andamento")) return "Em andamento";
   if (s.includes("aprova")) return "Para aprovação";
   if (s.includes("cota")) return "Em cotação";
   return "Em estudo";

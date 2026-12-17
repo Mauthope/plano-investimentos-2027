@@ -32,6 +32,7 @@ import {
   filterInvestments,
   getEffectiveApprovedValue,
   getEffectiveEstimatedValue,
+  isApprovedStatus,
   summarizeByDimension,
   summarizeByMonth,
   summarizeByPriority,
@@ -604,7 +605,7 @@ export function DashboardClient({
   const approvedStatusSum = useMemo(
     () =>
       filteredProjects
-        .filter((p) => p.status === "Aprovado")
+        .filter((p) => isApprovedStatus(p.status))
         .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
     [filteredProjects]
   );
@@ -626,7 +627,7 @@ export function DashboardClient({
         0
       );
       const statusApproved = list
-        .filter((p) => p.status === "Aprovado")
+        .filter((p) => isApprovedStatus(p.status))
         .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0);
       const forApproval = list
         .filter((p) => p.status === "Para aprovação")
@@ -858,7 +859,7 @@ export function DashboardClient({
                   ? "Aprovados de Proposto + Contratado"
                   : totalFilteredApproved > 0
                     ? "Soma dos valores aprovados preenchidos"
-                    : `Já marcados como Aprovado: ${formatCompactCurrency(approvedStatusSum)}`
+                    : `Aprovados, em andamento ou concluídos: ${formatCompactCurrency(approvedStatusSum)}`
               }
             />
           </section>

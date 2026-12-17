@@ -14,6 +14,8 @@ import {
   filterInvestments,
   getEffectiveApprovedValue,
   getEffectiveEstimatedValue,
+  isApprovedStatus,
+  STATUS_ORDER,
   summarizeByDimension,
   summarizeByPriority,
   summarizePeProjects,
@@ -171,6 +173,32 @@ describe("csv-parser & analytics", () => {
     expect(sameCode.map((p) => [p.portfolio, p.title])).toEqual([
       ["investment", "AUTOMAÇÃO LINHA 1"],
       ["budgeted", "AUTOMAÇÃO LINHA 1 CONTRATADA"],
+    ]);
+  });
+
+  it("accepts Em andamento and Concluído in CSV, backup JSON, cascade and approval rules", () => {
+    const csv = SAMPLE_CSV.replace(",1,Em estudo,", ",1,Em Andamento,").replace(
+      ",5,Para aprovação,",
+      ",5,Concluido,"
+    );
+    const projects = parseInvestmentsCsv(csv);
+    expect(projects.map((p) => p.status)).toEqual([
+      "Em andamento",
+      "Concluído",
+      "Em estudo",
+    ]);
+
+    const restored = parseBackupJson(JSON.stringify(buildBackupPayload(projects)));
+    expect(restored.map((p) => p.status)).toEqual(projects.map((p) => p.status));
+
+    const tree = buildCascadeTree(projects, "priority_factory");
+    expect(tree[0].statusBreakdown).toMatchObject({ emAndamento: 1, concluido: 0 });
+    expect(tree[1].statusBreakdown).toMatchObject({ concluido: 1, emEstudo: 1 });
+
+    expect(STATUS_ORDER.filter(isApprovedStatus)).toEqual([
+      "Concluído",
+      "Em andamento",
+      "Aprovado",
     ]);
   });
 

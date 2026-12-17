@@ -9,7 +9,9 @@ export type InvestmentStatus =
   | "Em estudo"
   | "Em cotação"
   | "Para aprovação"
-  | "Aprovado";
+  | "Aprovado"
+  | "Em andamento"
+  | "Concluído";
 
 export type CascadeGroupMode =
   | "priority_factory"
@@ -107,6 +109,8 @@ export interface CascadeProjectGroup<
   approvedTotal: number;
   sharePct: number;
   statusBreakdown: {
+    concluido: number;
+    emAndamento: number;
     aprovado: number;
     paraAprovacao: number;
     emCotacao: number;

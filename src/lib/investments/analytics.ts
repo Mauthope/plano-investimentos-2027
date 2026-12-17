@@ -5,6 +5,7 @@ import {
   InvestmentFilters,
   InvestmentPriority,
   InvestmentProject,
+  InvestmentStatus,
   PortfolioKind,
   PortfolioProject,
   PriorityMeta,
@@ -58,11 +59,24 @@ export function getFactoryColor(index: number): string {
 }
 
 export const STATUS_ORDER = [
+  "Concluído",
+  "Em andamento",
   "Aprovado",
   "Para aprovação",
   "Em cotação",
   "Em estudo",
-] as const;
+] as const satisfies readonly InvestmentStatus[];
+
+/** Status que já passaram pela aprovação: contam como aprovados no card Decisão & Aprovações. */
+export const APPROVED_STATUSES: readonly InvestmentStatus[] = [
+  "Aprovado",
+  "Em andamento",
+  "Concluído",
+];
+
+export function isApprovedStatus(status: InvestmentStatus): boolean {
+  return APPROVED_STATUSES.includes(status);
+}
 
 export const DEFAULT_FILTERS: InvestmentFilters = {
   priorities: [],
@@ -377,6 +391,8 @@ export function buildCascadeTree<T extends InvestmentProject>(
       approvedTotal: topApproved,
       sharePct: grandTotal > 0 ? (topEstimated / grandTotal) * 100 : 0,
       statusBreakdown: {
+        concluido: topGroup.items.filter((p) => p.status === "Concluído").length,
+        emAndamento: topGroup.items.filter((p) => p.status === "Em andamento").length,
         aprovado: topGroup.items.filter((p) => p.status === "Aprovado").length,
         paraAprovacao: topGroup.items.filter((p) => p.status === "Para aprovação").length,
         emCotacao: topGroup.items.filter((p) => p.status === "Em cotação").length,

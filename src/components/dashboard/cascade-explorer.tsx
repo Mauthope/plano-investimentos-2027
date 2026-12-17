@@ -56,6 +56,8 @@ interface CascadeExplorerProps {
 }
 
 const STATUS_BADGE_STYLES: Record<InvestmentStatus, string> = {
+  "Concluído": "bg-emerald-600/15 text-emerald-950 border-emerald-500/50",
+  "Em andamento": "bg-violet-500/15 text-violet-950 border-violet-400/50",
   Aprovado: "bg-teal-500/15 text-teal-900 border-teal-400/50",
   "Para aprovação": "bg-blue-600/12 text-blue-950 border-blue-500/35",
   "Em cotação": "bg-amber-500/15 text-amber-950 border-amber-400/50",
@@ -392,6 +394,14 @@ export function CascadeExplorer({
                           isGroupOpen ? "text-blue-100" : "text-[#4B5D82]"
                         )}
                       >
+                        {group.statusBreakdown.concluido > 0 && (
+                          <span>Concluído: {group.statusBreakdown.concluido}</span>
+                        )}
+                        {group.statusBreakdown.emAndamento > 0 && (
+                          <span>
+                            Em andamento: {group.statusBreakdown.emAndamento}
+                          </span>
+                        )}
                         {group.statusBreakdown.aprovado > 0 && (
                           <span>Aprovado: {group.statusBreakdown.aprovado}</span>
                         )}

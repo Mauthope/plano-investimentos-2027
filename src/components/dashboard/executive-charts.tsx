@@ -43,6 +43,8 @@ interface ExecutiveChartsProps {
 }
 
 const STATUS_COLORS: Record<string, string> = {
+  "Concluído": "#15803D",
+  "Em andamento": "#7C3AED",
   Aprovado: "#0D9488",
   "Para aprovação": "#2563EB",
   "Em cotação": "#D97706",
