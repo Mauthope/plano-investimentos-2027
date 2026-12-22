@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   DollarSign,
   FileSpreadsheet,
-  FolderCheck,
   Plus,
   ShieldCheck,
   Upload,
@@ -30,9 +29,7 @@ import {
   DEFAULT_FILTERS,
   extractFilterOptions,
   filterInvestments,
-  getEffectiveApprovedValue,
   getEffectiveEstimatedValue,
-  isApprovedStatus,
   summarizeByDimension,
   summarizeByMonth,
   summarizeByPriority,
@@ -587,28 +584,6 @@ export function DashboardClient({
       ),
     [filteredProjects]
   );
-  const totalFilteredApproved = useMemo(
-    () =>
-      filteredProjects.reduce(
-        (acc, p) => acc + getEffectiveApprovedValue(p),
-        0
-      ),
-    [filteredProjects]
-  );
-  const forApprovalSum = useMemo(
-    () =>
-      filteredProjects
-        .filter((p) => p.status === "Para aprovação")
-        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
-    [filteredProjects]
-  );
-  const approvedStatusSum = useMemo(
-    () =>
-      filteredProjects
-        .filter((p) => isApprovedStatus(p.status))
-        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0),
-    [filteredProjects]
-  );
   const excludedFilteredCount = useMemo(
     () => filteredProjects.filter((p) => p.excludedFromTotals).length,
     [filteredProjects]
@@ -617,33 +592,6 @@ export function DashboardClient({
   const totalProposedPlusContracted = totalInvestmentAll + totalBudgetedAll;
   const proposedPlusContractedCount =
     investmentActiveCount + budgetedActiveCount;
-
-  // Card 4 com o Card 3 selecionado: aprovados do Proposto + aprovados do Contratado,
-  // cada carteira pela mesma regra usada quando o card dela está selecionado
-  const combinedApproval = useMemo(() => {
-    const summarize = (list: InvestmentProject[]) => {
-      const filledApproved = list.reduce(
-        (acc, p) => acc + getEffectiveApprovedValue(p),
-        0
-      );
-      const statusApproved = list
-        .filter((p) => isApprovedStatus(p.status))
-        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0);
-      const forApproval = list
-        .filter((p) => p.status === "Para aprovação")
-        .reduce((acc, p) => acc + getEffectiveEstimatedValue(p), 0);
-      return {
-        approved: filledApproved > 0 ? filledApproved : statusApproved,
-        forApproval,
-      };
-    };
-    const proposed = summarize(investmentProjects);
-    const contracted = summarize(budgetedProjects);
-    return {
-      approved: proposed.approved + contracted.approved,
-      forApproval: proposed.forApproval + contracted.forApproval,
-    };
-  }, [investmentProjects, budgetedProjects]);
 
   const allKnownOptions = useMemo(() => {
     const merged = [...investmentProjects, ...budgetedProjects];
@@ -749,10 +697,10 @@ export function DashboardClient({
             }
           />
 
-          {/* 2. KPIs Consolidados (Card 3 = Card 1 + Card 2; ao selecionar o Card 3, o Card 4 soma os aprovados de ambos) */}
+          {/* 2. KPIs Consolidados (Card 3 = Card 1 + Card 2) */}
           <section
             aria-label="Indicadores Consolidados"
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
+            className="grid grid-cols-1 md:grid-cols-3 gap-3.5"
           >
             <MetricCard
               title="Valor Proposto de Investimento"
@@ -833,34 +781,6 @@ export function DashboardClient({
                 sentiment: proposedPlusContractedCount > 0 ? "info" : "neutral",
               }}
               subtitle={`Proposto: ${formatCompactCurrency(totalInvestmentAll)} • Contratado: ${formatCompactCurrency(totalBudgetedAll)}`}
-            />
-
-            <MetricCard
-              title="Decisão & Aprovações"
-              value={
-                activeView === "combined"
-                  ? formatCurrency(combinedApproval.approved)
-                  : totalFilteredApproved > 0
-                    ? formatCurrency(totalFilteredApproved)
-                    : formatCurrency(approvedStatusSum)
-              }
-              icon={FolderCheck}
-              accentColor="emerald"
-              badge={{
-                label: `Para aprovação: ${formatCompactCurrency(
-                  activeView === "combined"
-                    ? combinedApproval.forApproval
-                    : forApprovalSum
-                )}`,
-                sentiment: "neutral",
-              }}
-              subtitle={
-                activeView === "combined"
-                  ? "Aprovados de Proposto + Contratado"
-                  : totalFilteredApproved > 0
-                    ? "Soma dos valores aprovados preenchidos"
-                    : `Aprovados, em andamento ou concluídos: ${formatCompactCurrency(approvedStatusSum)}`
-              }
             />
           </section>
 
