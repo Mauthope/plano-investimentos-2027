@@ -503,9 +503,13 @@ export function DashboardClient({
     [projects, filters]
   );
 
+  // Os cards P1/P2/P3 da Seleção por Prioridade sempre refletem a carteira Valor Proposto (Card 1)
   const priorityBaseProjects = useMemo(
-    () => filterInvestments(projects, { ...filters, priorities: [] }),
-    [projects, filters]
+    () =>
+      activeView === "investment"
+        ? filterInvestments(investmentProjects, { ...filters, priorities: [] })
+        : investmentProjects,
+    [activeView, investmentProjects, filters]
   );
 
   const prioritySummariesForSelector = useMemo(
@@ -691,7 +695,7 @@ export function DashboardClient({
           <PrioritySelectorBar
             summaries={prioritySummariesForSelector}
             selectedPriorities={filters.priorities}
-            activeView={activeView}
+            activeView="investment"
             onChangePriorities={(next) =>
               setFilters((prev) => ({ ...prev, priorities: next }))
             }
